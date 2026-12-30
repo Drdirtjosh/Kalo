@@ -270,7 +270,10 @@ export default {
     }
 
     // 5. Serve static asset via Cloudflare Workers Assets binding
-    const assetResp = await env.ASSETS.fetch(request);
+    let assetResp = await env.ASSETS.fetch(request);
+    if (assetResp.status === 404 && (url.pathname === "/" || url.pathname === "")) {
+      assetResp = await env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
+    }
     const cType = assetResp.headers.get("content-type") || "";
 
     // 6. On HTML document navigation, inject zero-prompt window.__KALO_EDGE_BOOT__ + crisp PNG homescreen links!

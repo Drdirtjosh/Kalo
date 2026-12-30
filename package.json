@@ -1,13 +1,10 @@
 {
-  "name": "kalo-life-launcher",
-  "version": "1.0.0",
+  "name": "kalo",
+  "version": "16.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
-  },
-  "devDependencies": {
-    "wrangler": "^4.0.0"
+    "postinstall": "node -e \"require('fs').writeFileSync('.assetsignore','node_modules\\n_worker.js\\nworker.js\\nworker 2.js\\nwrangler.jsonc\\npackage.json\\npackage-lock.json\\n.assetsignore\\n')\"",
+    "build": "node -e \"require('fs').writeFileSync('.assetsignore','node_modules\\n_worker.js\\nworker.js\\nworker 2.js\\nwrangler.jsonc\\npackage.json\\npackage-lock.json\\n.assetsignore\\n')\""
   }
 }
