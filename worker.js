@@ -6,8 +6,17 @@ const PRIVACY_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow, noarchive"
 };
 
-const PORTAL_SHIM_SCRIPT = `<script>
-window.__HUB_FORCED_FRAME__ = true;
+function isFamilyHostname(url) {
+  const h = (url.hostname || "").toLowerCase();
+  if (h.startsWith("ohana.") || h.startsWith("family.")) return true;
+  if (url.searchParams.get("ohana") === "1" || url.searchParams.get("family") === "1") return true;
+  return false;
+}
+
+function buildPortalShimScript(enableCreatorFrame) {
+  const flagLine = enableCreatorFrame ? "window.__HUB_FORCED_FRAME__ = true;" : "window.__HUB_FORCED_FRAME__ = false;";
+  return `<script>
+${flagLine}
 (function(){
   function makeMemStore(){
     var d = Object.create(null);
@@ -33,6 +42,7 @@ window.__HUB_FORCED_FRAME__ = true;
   } catch (_e) {}
 })();
 </script>`;
+}
 
 async function fetchEdgeOpenMeteo(lat, lon, ctx) {
   const rLat = Number(lat).toFixed(3);
@@ -130,13 +140,21 @@ async function writeEdgeLaunchVault(env, ctx, vaultObj) {
   }
 }
 
-async function serveSeamlessPortalPage(targetOrigin, isBackroom, searchStr) {
-  const upstream = await fetch(targetOrigin + "/" + (searchStr || ""), {
+async function serveSeamlessPortalPage(targetOrigin, isBackroom, searchStr, isFamily) {
+  let cleanSearch = searchStr || "";
+  if (isFamily && cleanSearch) {
+    const sp = new URLSearchParams(cleanSearch);
+    sp.delete("hub_creator");
+    sp.delete("hub_view");
+    const s = sp.toString();
+    cleanSearch = s ? ("?" + s) : "";
+  }
+  const upstream = await fetch(targetOrigin + "/" + cleanSearch, {
     headers: { "User-Agent": "Kalo-Life-Launcher-Portal/1.0" },
     cf: { cacheTtl: 30 }
   });
   if (!upstream.ok) {
-    return Response.redirect(targetOrigin + "/" + (searchStr || ""), 302);
+    return Response.redirect(targetOrigin + "/" + cleanSearch, 302);
   }
   let html = await upstream.text();
   if (isBackroom) {
@@ -145,10 +163,11 @@ async function serveSeamlessPortalPage(targetOrigin, isBackroom, searchStr) {
       "if (false) { return; }"
     );
   }
+  const shim = buildPortalShimScript(Boolean(isBackroom && !isFamily));
   html = html.replace(/(\b(?:href|src)\s*=\s*["'])\/(?!\/|https?:)/gi, "$1" + targetOrigin + "/");
   html = html.replace(
     /<head(\s[^>]*)?>/i,
-    function (m) { return m + '\n<base href="' + targetOrigin + '/">\n' + PORTAL_SHIM_SCRIPT; }
+    function (m) { return m + '\n<base href="' + targetOrigin + '/">\n' + shim; }
   );
   return new Response(html, {
     status: 200,
@@ -178,9 +197,18 @@ async function proxyLaunchHubJson(path, request) {
   });
 }
 
+const FAMILY_ASSET_REWRITES = {
+  "/apple-touch-icon.png": "/ohana-apple-touch-icon.png",
+  "/icon-192.png": "/ohana-icon-192.png",
+  "/icon-512.png": "/ohana-icon-512.png",
+  "/favicon-32.png": "/ohana-favicon-32.png",
+  "/manifest.json": "/ohana-manifest.json"
+};
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const isFamily = isFamilyHostname(url);
 
     // 0. Private one-way robots block
     if (url.pathname === "/robots.txt") {
@@ -190,7 +218,7 @@ export default {
       });
     }
 
-    // 1. Zero-prompt edge geo + cached live weather API
+    // 1. Zero-prompt edge geo + cached live weather API (works for both Creator & Family)
     if (url.pathname === "/api/edge-weather") {
       const coords = resolveEdgeCoords(request, url);
       let weather = null;
@@ -214,7 +242,20 @@ export default {
       );
     }
 
-    // 2. First-time settable Launch password vault API (salted SHA-256)
+    // Hard-block all Launch password & item-remove admin endpoints on the Family domain!
+    if (isFamily && (
+      url.pathname === "/api/launch-auth" ||
+      url.pathname === "/api/hub-state" ||
+      url.pathname === "/api/hub-hidden" ||
+      url.pathname === "/api/hub-pause"
+    )) {
+      return new Response(JSON.stringify({ ok: false, error: "Read-only family edition" }), {
+        status: 403,
+        headers: Object.assign({ "Content-Type": "application/json; charset=utf-8" }, PRIVACY_HEADERS)
+      });
+    }
+
+    // 2. First-time settable Launch password vault API (Creator domain only)
     if (url.pathname === "/api/launch-auth") {
       const existing = await readEdgeLaunchVault(env);
       if (request.method === "GET") {
@@ -245,7 +286,7 @@ export default {
       }
     }
 
-    // 3. Server-to-server Launch Hub On-Item Play/Remove & Whole-Page Lockout Edge Bridge
+    // 3. Server-to-server Launch Hub On-Item Play/Remove & Whole-Page Lockout Edge Bridge (Creator domain only)
     if (url.pathname === "/api/hub-state" && request.method === "GET") {
       try { return await proxyLaunchHubJson("/api/admin/dashboard", request); }
       catch (_e) { return new Response(JSON.stringify({ ok: false }), { status: 502, headers: { "Content-Type": "application/json" } }); }
@@ -261,22 +302,32 @@ export default {
 
     // 4. Seamless same-origin blend-to-page portal routes for backRoom & Plants and People
     if (request.method === "GET" && url.pathname === "/portal/backroom") {
-      try { return await serveSeamlessPortalPage("https://backroom.alongwithyou.app", true, url.search); }
-      catch (_e) { return Response.redirect("https://backroom.alongwithyou.app/" + url.search, 302); }
+      try { return await serveSeamlessPortalPage("https://backroom.alongwithyou.app", true, url.search, isFamily); }
+      catch (_e) { return Response.redirect("https://backroom.alongwithyou.app/", 302); }
     }
     if (request.method === "GET" && url.pathname === "/portal/apothecary") {
-      try { return await serveSeamlessPortalPage("https://plantsandpeople.earth", false, url.search); }
-      catch (_e) { return Response.redirect("https://plantsandpeople.earth/" + url.search, 302); }
+      try { return await serveSeamlessPortalPage("https://plantsandpeople.earth", false, url.search, isFamily); }
+      catch (_e) { return Response.redirect("https://plantsandpeople.earth/", 302); }
     }
 
-    // 5. Serve static asset via Cloudflare Workers Assets binding
+    // 5. On Family domain (ohana.* / family.*), transparently serve the Sheltering Leaf & Sprout icons & ʻOhana manifest!
+    if (isFamily && FAMILY_ASSET_REWRITES[url.pathname]) {
+      const familyAssetReq = new Request(new URL(FAMILY_ASSET_REWRITES[url.pathname], request.url), request);
+      const familyAssetResp = await env.ASSETS.fetch(familyAssetReq);
+      const fh = new Headers(familyAssetResp.headers);
+      fh.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+      fh.set("Cache-Control", "no-cache");
+      return new Response(familyAssetResp.body, { status: familyAssetResp.status, headers: fh });
+    }
+
+    // 6. Serve static asset via Cloudflare Workers Assets binding
     let assetResp = await env.ASSETS.fetch(request);
     if (assetResp.status === 404 && (url.pathname === "/" || url.pathname === "")) {
       assetResp = await env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
     const cType = assetResp.headers.get("content-type") || "";
 
-    // 6. On HTML document navigation, inject zero-prompt window.__KALO_EDGE_BOOT__ + crisp PNG homescreen links!
+    // 7. On HTML document navigation, inject zero-prompt weather + domain-matched homescreen icons & Family read-only lock!
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html") && cType.includes("text/html")) {
       try {
         const coords = resolveEdgeCoords(request, url);
@@ -287,10 +338,19 @@ export default {
           source: coords.source,
           weather: weather
         }).replace(/</g, "\\u003c");
-        const html = await assetResp.text();
+        let html = await assetResp.text();
+        if (isFamily) {
+          html = html.replace(
+            '<meta name="apple-mobile-web-app-title" content="Kalo" />',
+            '<meta name="apple-mobile-web-app-title" content="\u02BBOhana" />'
+          );
+          html = html.replace(/<link id="kaloFaviconLink"[^>]*>/, '<link id="kaloFaviconLink" rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />');
+          html = html.replace(/<link id="kaloAppleIconLink"[^>]*>/, '<link id="kaloAppleIconLink" rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />');
+        }
+        const modeScript = isFamily ? "window.__KALO_FAMILY_MODE__ = true; " : "";
         const injected = html.replace(
           "<title>index</title>",
-          '<link rel="manifest" href="/manifest.json" />\n  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />\n  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />\n  <title>index</title>\n  <script>window.__KALO_EDGE_BOOT__ = ' + bootPayload + ';</script>'
+          '<link rel="manifest" href="/manifest.json" />\n  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />\n  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />\n  <title>index</title>\n  <script>' + modeScript + 'window.__KALO_EDGE_BOOT__ = ' + bootPayload + ';</script>'
         );
         const headers = new Headers(assetResp.headers);
         headers.set("Cache-Control", "no-cache");
