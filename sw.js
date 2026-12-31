@@ -1,4 +1,4 @@
-const CACHE_NAME = "kalo-life-launcher-v27";
+const CACHE_NAME = "kalo-life-launcher-v28";
 const CORE_ASSETS = [
   "./",
   "./index.html",

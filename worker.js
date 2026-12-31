@@ -52,12 +52,13 @@ async function fetchEdgeOpenMeteo(lat, lon, ctx) {
     encodeURIComponent(rLat) +
     "&longitude=" +
     encodeURIComponent(rLon) +
+    "&past_days=7&forecast_days=2" +
     "&current=temperature_2m,relative_humidity_2m,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m" +
-    "&hourly=soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,dew_point_2m,precipitation" +
-    "&daily=sunrise,sunset&timezone=auto&wind_speed_unit=mph";
+    "&hourly=soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm,dew_point_2m,precipitation,et0_fao_evapotranspiration,shortwave_radiation" +
+    "&daily=sunrise,sunset,precipitation_sum,et0_fao_evapotranspiration,shortwave_radiation_sum&timezone=auto&wind_speed_unit=mph";
 
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
-  const cacheKey = new Request("https://kalo-edge-cache.internal/weather?lat=" + rLat + "&lon=" + rLon);
+  const cacheKey = new Request("https://kalo-edge-cache.internal/weather-v28?lat=" + rLat + "&lon=" + rLon);
   if (cache) {
     const hit = await cache.match(cacheKey);
     if (hit) {
@@ -179,34 +180,20 @@ async function serveSeamlessPortalPage(targetOrigin, isBackroom, searchStr, isFa
 }
 
 async function proxyLaunchHubJson(path, request, env) {
-  const fwdHeaders = { "Content-Type": "application/json", "User-Agent": "Kalo-Launch-Bridge/1.0" };
-  const clientIp = request.headers.get("CF-Connecting-IP");
-  if (clientIp) fwdHeaders["X-Forwarded-For"] = clientIp;
-  const authHdr = request.headers.get("Authorization");
-  if (authHdr) fwdHeaders["Authorization"] = authHdr;
-  const incomingPin = String(
-    request.headers.get("X-Hub-Pin") ||
-    request.headers.get("X-Creator-Pin") ||
-    (env && env.CREATOR_PIN) ||
-    "1234"
-  ).trim();
-  if (incomingPin) {
-    fwdHeaders["X-Hub-Pin"] = incomingPin;
-    fwdHeaders["X-Creator-Pin"] = incomingPin;
+  const clientPin = (request.headers.get("X-Hub-Pin") || "").trim();
+  const hubPin = clientPin || (env && env.CREATOR_PIN ? String(env.CREATOR_PIN).trim() : "") || "1234";
+  const init = {
+    method: request.method,
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "Kalo-Launch-Bridge/1.0",
+      "X-Hub-Pin": hubPin
+    }
+  };
+  if (request.method === "POST") {
+    init.body = await request.text();
   }
-  const bodyText = request.method === "POST" ? await request.text() : undefined;
-  const candidatePins = Array.from(new Set([incomingPin, String((env && env.CREATOR_PIN) || "").trim(), "1234", "drdirt"].filter(Boolean)));
-  let upstream = null;
-  for (let i = 0; i < candidatePins.length; i++) {
-    const tryHeaders = Object.assign({}, fwdHeaders, {
-      "X-Hub-Pin": candidatePins[i],
-      "X-Creator-Pin": candidatePins[i]
-    });
-    const init = { method: request.method, headers: tryHeaders };
-    if (request.method === "POST") init.body = bodyText;
-    upstream = await fetch(LAUNCH_HUB_ORIGIN + path, init);
-    if (upstream.status !== 401) break;
-  }
+  const upstream = await fetch(LAUNCH_HUB_ORIGIN + path, init);
   const body = await upstream.text();
   return new Response(body, {
     status: upstream.status,

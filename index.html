@@ -564,41 +564,127 @@
       /* =========================================================================
        * 2. LIVE GPS & OPEN-METEO WEATHER + REAL SOIL MOISTURE ENGINE
        * ========================================================================= */
-      // True Astronomical Synodic Lunar Cycle (29.530588853 days anchored to 2000-01-06T18:14:00Z New Moon)
-      function computeAstronomicalLunarState(dateObj) {
-        const SYNODIC_MS = 29.530588853 * 86400000;
-        const NEW_MOON_2000_MS = 947182440000;
-        const elapsed = dateObj.getTime() - NEW_MOON_2000_MS;
-        const cycle = ((elapsed % SYNODIC_MS) + SYNODIC_MS) % SYNODIC_MS / SYNODIC_MS; // 0=New, 0.5=Full
-        const illumination = 0.5 * (1.0 - Math.cos(cycle * Math.PI * 2.0));
-        return { cycle: cycle, illumination: illumination };
+      // True Astronomical Solar & Lunar Ephemeris from (UTC ms, lat, lon) — 100% timezone-bug-free anywhere on Earth!
+      function computeAstronomicalSunAndMoon(dateObj, latDeg, lonDeg) {
+        const utcMs = dateObj.getTime();
+        const d = (utcMs - 946728000000.0) / 86400000.0; // Days since J2000.0
+        const RAD = Math.PI / 180.0;
+        const lat = (Number.isFinite(latDeg) ? latDeg : DEFAULT_GPS.lat) * RAD;
+        const lon = Number.isFinite(lonDeg) ? lonDeg : DEFAULT_GPS.lon;
+
+        // Solar position
+        const Lsun = (((280.460 + 0.9856474 * d) % 360) + 360) % 360 * RAD;
+        const gSun = (((357.528 + 0.9856003 * d) % 360) + 360) % 360 * RAD;
+        const lamSun = Lsun + (1.915 * Math.sin(gSun) + 0.020 * Math.sin(2.0 * gSun)) * RAD;
+        const eps = (23.439 - 0.0000004 * d) * RAD;
+        const raSun = Math.atan2(Math.cos(eps) * Math.sin(lamSun), Math.cos(lamSun));
+        const decSun = Math.asin(Math.max(-1, Math.min(1, Math.sin(eps) * Math.sin(lamSun))));
+
+        const gmst = (((280.46061837 + 360.98564736629 * d) % 360) + 360) % 360 * RAD;
+        const lst = gmst + lon * RAD;
+
+        const haSun = Math.atan2(Math.sin(lst - raSun), Math.cos(lst - raSun));
+        const sinElSun = Math.sin(lat) * Math.sin(decSun) + Math.cos(lat) * Math.cos(decSun) * Math.cos(haSun);
+        const sunElRad = Math.asin(Math.max(-1, Math.min(1, sinElSun)));
+        // Scene sun azimuth (+1.35 East morning -> 0.0 Solar Noon -> -1.35 West sunset)
+        const sunSceneAz = -Math.sin(haSun) * 1.35;
+
+        // Lunar ecliptic -> equatorial -> local altitude, azimuth, phase & parallactic crescent tilt
+        const Lm = (((218.316 + 13.176396 * d) % 360) + 360) % 360 * RAD;
+        const Mm = (((134.963 + 13.064993 * d) % 360) + 360) % 360 * RAD;
+        const Fm = (((93.272  + 13.229350 * d) % 360) + 360) % 360 * RAD;
+        const Dm = (((297.850 + 12.190749 * d) % 360) + 360) % 360 * RAD;
+
+        const lamM = Lm + (
+          6.289 * Math.sin(Mm) +
+          1.274 * Math.sin(2.0 * Dm - Mm) +
+          0.658 * Math.sin(2.0 * Dm) +
+          0.214 * Math.sin(2.0 * Mm) -
+          0.186 * Math.sin(gSun)
+        ) * RAD;
+        const betM = (5.128 * Math.sin(Fm) + 0.280 * Math.sin(Mm + Fm)) * RAD;
+
+        const xm = Math.cos(betM) * Math.cos(lamM);
+        const ym = Math.cos(eps) * Math.cos(betM) * Math.sin(lamM) - Math.sin(eps) * Math.sin(betM);
+        const zm = Math.sin(eps) * Math.cos(betM) * Math.sin(lamM) + Math.cos(eps) * Math.sin(betM);
+        const raM = Math.atan2(ym, xm);
+        const decM = Math.asin(Math.max(-1, Math.min(1, zm)));
+
+        const haM = Math.atan2(Math.sin(lst - raM), Math.cos(lst - raM));
+        const sinElM = Math.sin(lat) * Math.sin(decM) + Math.cos(lat) * Math.cos(decM) * Math.cos(haM);
+        const moonElRad = Math.asin(Math.max(-1, Math.min(1, sinElM)));
+        const moonSceneAz = -Math.sin(haM) * 1.25;
+
+        const cosPsi = Math.sin(decSun) * Math.sin(decM) + Math.cos(decSun) * Math.cos(decM) * Math.cos(raSun - raM);
+        const psi = Math.acos(Math.max(-1, Math.min(1, cosPsi)));
+        const illumination = 0.5 * (1.0 - Math.cos(psi));
+        const cycle = (((lamM - lamSun) % (Math.PI * 2.0)) + Math.PI * 2.0) % (Math.PI * 2.0) / (Math.PI * 2.0);
+
+        const chi = Math.atan2(
+          Math.cos(decSun) * Math.sin(raSun - raM),
+          Math.sin(decSun) * Math.cos(decM) - Math.cos(decSun) * Math.sin(decM) * Math.cos(raSun - raM)
+        );
+        const parallactic = Math.atan2(
+          Math.sin(haM),
+          Math.tan(lat) * Math.cos(decM) - Math.sin(decM) * Math.cos(haM)
+        );
+        const limbAngle = chi - parallactic;
+
+        return {
+          sunElRad: sunElRad,
+          sunSceneAz: sunSceneAz,
+          haSun: haSun,
+          moonElRad: moonElRad,
+          moonSceneAz: moonSceneAz,
+          cycle: cycle,
+          illumination: illumination,
+          limbAngle: limbAngle
+        };
       }
 
-      // Compute normalized progress through the night `nightArc` (0.0 = dusk/sunset -> 0.5 = midnight -> 0.85 = 4am pre-dawn -> 1.0 = sunrise)
+      function computeAstronomicalLunarState(dateObj) {
+        return computeAstronomicalSunAndMoon(dateObj, weather ? weather.lat : DEFAULT_GPS.lat, weather ? weather.lon : DEFAULT_GPS.lon);
+      }
+
+      // Timezone-agnostic nocturnal progress `nightArc` (0.0 = dusk -> 0.5 = solar midnight -> 1.0 = dawn)
       function computeNocturnalArc01(nowDate, sunriseMs, sunsetMs, modeOverride, nowSec) {
         if (modeOverride === 4) {
-          // In manual Mode 4 Night preview, glide smoothly across the full Dusk -> Midnight -> Pre-Dawn evolution every 105s!
           return (nowSec % 105.0) / 105.0;
         }
-        const hr = nowDate.getHours() + nowDate.getMinutes() / 60 + nowDate.getSeconds() / 3600;
-        if (Number.isFinite(sunriseMs) && Number.isFinite(sunsetMs) && sunsetMs > sunriseMs) {
-          const srDate = new Date(sunriseMs);
-          const ssDate = new Date(sunsetMs);
-          const srHr = srDate.getHours() + srDate.getMinutes() / 60;
-          const ssHr = ssDate.getHours() + ssDate.getMinutes() / 60;
-          const nightSpan = Math.max(6.0, (24.0 - ssHr) + srHr);
-          if (hr >= ssHr) return Math.min(1.0, (hr - ssHr) / nightSpan);
-          if (hr <= srHr + 0.5) return Math.min(1.0, (24.0 - ssHr + hr) / nightSpan);
+        const astro = computeAstronomicalSunAndMoon(nowDate, weather.lat, weather.lon);
+        if (astro.sunElRad > 0.03) return 0.0;
+        let nightProg = 0.5;
+        if (astro.haSun >= 0) {
+          nightProg = Math.min(0.5, Math.max(0.0, (astro.haSun - 1.48) / (Math.PI - 1.48) * 0.5));
+        } else {
+          nightProg = 0.5 + Math.min(0.5, Math.max(0.0, (Math.PI + astro.haSun) / (Math.PI - 1.48) * 0.5));
         }
-        // Fallback local clock nocturnal arc (18:15 sunset -> 06:15 sunrise = 12h span)
-        if (hr >= 18.25) return Math.min(1.0, (hr - 18.25) / 12.0);
-        if (hr <= 6.5) return Math.min(1.0, (5.75 + hr) / 12.0);
-        return 0.0;
+        return Math.max(0.0, Math.min(1.0, nightProg));
       }
 
-      const initLunar = computeAstronomicalLunarState(new Date());
+      // Timezone sanity guard for Starlink / CGNAT / VPN before precise GPS is granted:
+      function resolveTimezoneSanitizedCoords(edgeLat, edgeLon) {
+        let tz = "";
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (_e) {}
+        const devOffsetHrs = -new Date().getTimezoneOffset() / 60.0;
+        if (Number.isFinite(edgeLat) && Number.isFinite(edgeLon)) {
+          const approxLonHrs = edgeLon / 15.0;
+          let diff = Math.abs(devOffsetHrs - approxLonHrs);
+          if (diff > 12) diff = 24 - diff;
+          if (diff <= 1.85) {
+            return { lat: edgeLat, lon: edgeLon };
+          }
+        }
+        if (tz === "Pacific/Honolulu" || Math.abs(devOffsetHrs - (-10)) < 0.4) {
+          return { lat: DEFAULT_GPS.lat, lon: DEFAULT_GPS.lon };
+        }
+        return {
+          lat: Number.isFinite(edgeLat) ? edgeLat : 34.0,
+          lon: Math.max(-180, Math.min(180, devOffsetHrs * 15.0))
+        };
+      }
 
-      const weather = {
+      var weather = {
         mode: 0,
         lat: DEFAULT_GPS.lat,
         lon: DEFAULT_GPS.lon,
@@ -607,38 +693,51 @@
         sunriseMs: NaN,
         sunsetMs: NaN,
         tempC: 20.0,
-        moonCycle: initLunar.cycle,
-        moonIllum: initLunar.illumination,
+        rhPct: 82.0,
+        dewPointC: 17.8,
+        fogFactor: 0.0,
+        solarRadWm2: 260.0,
+        cumSolar3dFactor: 0.65,
+        rain7dMm: 28.0,
+        et7dMm: 18.0,
+        lastRainStopMs: 0,
+        wasRainingLive: false,
+        moonCycle: 0.5,
+        moonIllum: 0.5,
+        moonElRad: 0.45,
+        moonSceneAz: -0.35,
+        moonLimbAngle: 0.6,
 
         live: {
           windMph: 6.5, gustMph: 11.0, windDirRad: 1.15,
-          rainIntensity: 0.0, soilWetness: 0.34, dewFactor: 0.18,
+          rainIntensity: 0.0, soilWetness: 0.38, deepSoilWetness: 0.48,
+          puddleLevel: 0.14, mossLushness: 0.52,
+          dewFactor: 0.18, dawnFactor: 0.0,
+          brixLevel: 0.56, turgorLevel: 0.60, guttationFactor: 0.0,
           nightFactor: 0.0, cloudCover: 0.35, sunAzimuth: 0.85, sunElevation: 0.68
         },
 
         cur: {
           windMph: 6.5, gustMph: 11.0, windDirRad: 1.15,
-          rainIntensity: 0.0, soilWetness: 0.34, dewFactor: 0.18,
+          rainIntensity: 0.0, soilWetness: 0.38, deepSoilWetness: 0.48,
+          puddleLevel: 0.14, mossLushness: 0.52,
+          dewFactor: 0.18, dawnFactor: 0.0,
+          brixLevel: 0.56, turgorLevel: 0.60, guttationFactor: 0.0,
           nightFactor: 0.0, cloudCover: 0.35, sunAzimuth: 0.85, sunElevation: 0.68
         }
       };
+
+      const initLunar = computeAstronomicalSunAndMoon(new Date(), DEFAULT_GPS.lat, DEFAULT_GPS.lon);
+      weather.moonCycle = initLunar.cycle;
+      weather.moonIllum = initLunar.illumination;
+      weather.moonElRad = initLunar.moonElRad;
+      weather.moonSceneAz = initLunar.moonSceneAz;
+      weather.moonLimbAngle = initLunar.limbAngle;
 
       window.__KALO_SET_MODE = function (m) {
         weather.mode = Number(m) || 0;
         Object.assign(weather.cur, getTargetWeatherState());
       };
-
-      function loadCachedGps() {
-        try {
-          const raw = localStorage.getItem(GPS_CACHE_KEY);
-          if (!raw) return;
-          const parsed = JSON.parse(raw);
-          if (parsed && Number.isFinite(parsed.lat) && Number.isFinite(parsed.lon)) {
-            weather.lat = parsed.lat;
-            weather.lon = parsed.lon;
-          }
-        } catch (_e) {}
-      }
 
       function saveCachedGps(lat, lon) {
         try {
@@ -646,71 +745,60 @@
         } catch (_e) {}
       }
 
-      function computeLocalTimeFactors(nowDate, sunriseIso, sunsetIso, isDayFlag, rh, tempC, dewPointC) {
-        let night = isDayFlag === 0 ? 1.0 : 0.0;
-        let sunEl = isDayFlag === 0 ? -0.25 : 0.72;
-        let sunAz = 0.85;
-        let morningWindow = 0.0;
+      function evaluateLiveDiurnalAndBrixPhysiology(nowDate) {
+        const astro = computeAstronomicalSunAndMoon(nowDate, weather.lat, weather.lon);
+        weather.moonCycle = astro.cycle;
+        weather.moonIllum = astro.illumination;
+        weather.moonElRad = astro.moonElRad;
+        weather.moonSceneAz = astro.moonSceneAz;
+        weather.moonLimbAngle = astro.limbAngle;
 
-        if (sunriseIso && sunsetIso) {
-          const sr = new Date(sunriseIso).getTime();
-          const ss = new Date(sunsetIso).getTime();
-          const t = nowDate.getTime();
-          if (Number.isFinite(sr) && Number.isFinite(ss) && ss > sr) {
-            const daySpan = ss - sr;
-            const twilight = 38 * 60 * 1000;
-            if (t < sr - twilight || t > ss + twilight) {
-              night = 1.0; sunEl = -0.35;
-            } else if (t < sr + twilight) {
-              const k = (t - (sr - twilight)) / (2 * twilight);
-              night = 1.0 - Math.max(0, Math.min(1, k));
-              sunEl = 0.06 + 0.22 * k; sunAz = 1.32;
-            } else if (t > ss - twilight) {
-              const k = (t - (ss - twilight)) / (2 * twilight);
-              night = Math.max(0, Math.min(1, k));
-              sunEl = 0.24 * (1.0 - k); sunAz = -1.28;
-            } else {
-              night = 0.0;
-              const prog = (t - sr) / daySpan;
-              sunEl = Math.sin(prog * Math.PI) * 1.12 + 0.08;
-              sunAz = (0.5 - prog) * 2.5;
-            }
-            const minsFromSunrise = (t - sr) / 60000;
-            if (minsFromSunrise >= -45 && minsFromSunrise <= 200) {
-              morningWindow = minsFromSunrise < 35 ? (minsFromSunrise + 45) / 80 : 1.0 - (minsFromSunrise - 35) / 165;
-              morningWindow = Math.max(0, Math.min(1, morningWindow));
-            }
-          }
-        } else {
-          const hr = nowDate.getHours() + nowDate.getMinutes() / 60;
-          if (hr < 5.8 || hr > 18.7) { night = 1.0; sunEl = -0.3; }
-          else if (hr < 6.6) { night = 1.0 - (hr - 5.8) / 0.8; sunEl = 0.16; sunAz = 1.25; }
-          else if (hr > 17.8) { night = (hr - 17.8) / 0.9; sunEl = 0.16; sunAz = -1.25; }
-          else {
-            night = 0.0;
-            const p = (hr - 6.2) / 12.0;
-            sunEl = Math.sin(Math.max(0, Math.min(1, p)) * Math.PI) * 1.1;
-            sunAz = (0.5 - p) * 2.4;
-          }
-          if (hr >= 5.3 && hr <= 9.5) {
-            morningWindow = hr < 7.0 ? (hr - 5.3) / 1.7 : 1.0 - (hr - 7.0) / 2.5;
-            morningWindow = Math.max(0, Math.min(1, morningWindow));
-          }
+        const elDeg = (astro.sunElRad * 180.0) / Math.PI;
+        const night = 1.0 - Math.max(0.0, Math.min(1.0, (elDeg - (-7.5)) / 10.3));
+
+        let dawn = 0.0;
+        if (astro.haSun < 0.0 && elDeg > -4.0 && elDeg < 24.0) {
+          dawn = elDeg < 6.5 ? (elDeg + 4.0) / 10.5 : 1.0 - (elDeg - 6.5) / 17.5;
+          dawn = Math.max(0.0, Math.min(1.0, dawn));
         }
 
-        const spread = Math.max(0, (Number.isFinite(tempC) && Number.isFinite(dewPointC)) ? (tempC - dewPointC) : 2.2);
-        const humidityBoost = Math.max(0, Math.min(1, ((rh || 82) - 62) / 34));
-        const spreadFactor = Math.max(0, Math.min(1, 1.0 - spread / 4.5));
+        const spread = Math.max(0.0, weather.tempC - weather.dewPointC);
+        const humidityBoost = Math.max(0.0, Math.min(1.0, (weather.rhPct - 60.0) / 35.0));
+        const spreadFactor = Math.max(0.0, Math.min(1.0, 1.0 - spread / 4.6));
         const dew = Math.max(
-          morningWindow * (0.55 + 0.45 * Math.max(humidityBoost, spreadFactor)),
-          (1.0 - night * 0.35) * spreadFactor * humidityBoost * 0.48
+          dawn * (0.58 + 0.42 * Math.max(humidityBoost, spreadFactor)),
+          (1.0 - night * 0.25) * spreadFactor * humidityBoost * 0.52,
+          weather.fogFactor * 0.88
         );
 
+        let dayPhaseBrix = 0.28;
+        if (night < 0.85) {
+          const solarProg = Math.max(0.0, Math.min(1.0, (astro.haSun + 1.55) / 3.10));
+          const photoBuild = Math.sin(Math.pow(solarProg, 0.78) * Math.PI * 0.88);
+          dayPhaseBrix = 0.26 + 0.74 * photoBuild;
+        } else {
+          const eProg = astro.haSun > 0 ? Math.max(0, 1.0 - (astro.haSun - 1.5) / 1.5) : 0.0;
+          dayPhaseBrix = 0.24 + 0.22 * eProg;
+        }
+        const rootHealth = 0.55 + 0.45 * Math.min(1.0, weather.live.deepSoilWetness * 1.35);
+        const sunSugar = 0.52 + 0.48 * weather.cumSolar3dFactor * (1.0 - weather.live.cloudCover * 0.35);
+        const brix01 = Math.max(0.18, Math.min(1.0, dayPhaseBrix * rootHealth * sunSugar));
+
+        const vpdHeat = Math.max(0.0, (weather.tempC - 26.5) / 9.0) * Math.max(0.0, (68.0 - weather.rhPct) / 45.0) * (1.0 - weather.live.deepSoilWetness * 0.8);
+        const turgor01 = Math.max(0.16, Math.min(1.0, 0.34 + brix01 * 0.66 - vpdHeat * 0.34 + weather.live.deepSoilWetness * 0.12));
+
+        const preDawnRootPush = (astro.haSun < -0.65 && elDeg > -18.0 && elDeg < 14.0) ? (1.0 - Math.abs(elDeg - (-1.0)) / 16.0) : 0.0;
+        const guttation01 = Math.max(0.0, Math.min(1.0, preDawnRootPush * Math.min(1.0, weather.live.deepSoilWetness * 1.45) * (0.45 + 0.55 * humidityBoost)));
+
         return {
-          nightFactor: Math.max(0, Math.min(1, night)),
-          sunElevation: sunEl,
-          sunAzimuth: sunAz,
-          dewFactor: Math.max(0, Math.min(1, dew))
+          nightFactor: night,
+          sunElevation: astro.sunElRad,
+          sunAzimuth: astro.sunSceneAz,
+          dawnFactor: dawn,
+          dewFactor: Math.max(0.0, Math.min(1.0, Math.max(dew, weather.live.rainIntensity * 0.85))),
+          brixLevel: brix01,
+          turgorLevel: turgor01,
+          guttationFactor: guttation01
         };
       }
 
@@ -727,71 +815,131 @@
           Math.max(0, Number(c.showers || 0)) * 0.5;
         const code = Number(c.weather_code || 0);
         let codeRain = 0.0;
-        if (code >= 51 && code <= 57) codeRain = 0.35;
+        let fogAmt = 0.0;
+        if (code === 45 || code === 48) {
+          fogAmt = code === 48 ? 1.0 : 0.82;
+          codeRain = 0.06;
+        } else if (code >= 51 && code <= 57) codeRain = 0.35 + (code - 51) * 0.04;
         else if (code >= 61 && code <= 67) codeRain = 0.65 + (code - 61) * 0.06;
+        else if (code >= 71 && code <= 77) { codeRain = 0.45 + (code - 71) * 0.05; fogAmt = 0.45; }
         else if (code >= 80 && code <= 82) codeRain = 0.60 + (code - 80) * 0.20;
+        else if (code === 85 || code === 86) { codeRain = 0.62; fogAmt = 0.50; }
         else if (code >= 95) codeRain = 0.95;
 
         const rainInt = Math.max(codeRain, Math.min(1.0, precipMm / 3.8));
+        if (weather.wasRainingLive && rainInt < 0.08) {
+          weather.lastRainStopMs = Date.now();
+        }
+        if (rainInt >= 0.14) {
+          weather.wasRainingLive = true;
+        } else if (rainInt < 0.06) {
+          weather.wasRainingLive = false;
+        }
 
-        let soilMoist = 0.24;
-        let recentRainMm = 0.0;
+        let surfMoist = 0.24;
+        let deepMoist = 0.30;
+        let rain6hMm = 0.0;
+        let rain24hMm = 0.0;
+        let rain7dMm = 0.0;
+        let et24hMm = 0.0;
+        let et7dMm = 0.0;
+        let solar72hWh = 0.0;
+        let solarCount72h = 0;
         let dewPointC = (Number(c.temperature_2m || 21)) - 2.0;
 
         if (data.hourly && Array.isArray(data.hourly.time)) {
           const times = data.hourly.time;
-          let bestIdx = 0;
+          let bestIdx = Math.min(times.length - 1, Math.max(0, 7 * 24 + new Date().getHours()));
           let bestDiff = Infinity;
-          const curEpoch = c.time ? new Date(c.time).getTime() : Date.now();
+          const nowMs = Date.now();
           for (let i = 0; i < times.length; i++) {
-            const dt = Math.abs(new Date(times[i]).getTime() - curEpoch);
+            const dt = Math.abs(new Date(times[i]).getTime() - nowMs);
             if (dt < bestDiff) { bestDiff = dt; bestIdx = i; }
           }
+
           const sm0 = data.hourly.soil_moisture_0_to_1cm && data.hourly.soil_moisture_0_to_1cm[bestIdx];
           const sm1 = data.hourly.soil_moisture_1_to_3cm && data.hourly.soil_moisture_1_to_3cm[bestIdx];
-          if (Number.isFinite(sm0)) soilMoist = sm0;
-          else if (Number.isFinite(sm1)) soilMoist = sm1;
+          const sm3 = data.hourly.soil_moisture_3_to_9cm && data.hourly.soil_moisture_3_to_9cm[bestIdx];
+          const sm9 = data.hourly.soil_moisture_9_to_27cm && data.hourly.soil_moisture_9_to_27cm[bestIdx];
+          if (Number.isFinite(sm0) && Number.isFinite(sm1)) surfMoist = sm0 * 0.62 + sm1 * 0.38;
+          else if (Number.isFinite(sm0)) surfMoist = sm0;
+          else if (Number.isFinite(sm1)) surfMoist = sm1;
+
+          if (Number.isFinite(sm3) && Number.isFinite(sm9)) deepMoist = sm3 * 0.45 + sm9 * 0.55;
+          else if (Number.isFinite(sm9)) deepMoist = sm9;
+          else if (Number.isFinite(sm3)) deepMoist = sm3;
+          else deepMoist = surfMoist * 1.12;
 
           const dp = data.hourly.dew_point_2m && data.hourly.dew_point_2m[bestIdx];
           if (Number.isFinite(dp)) dewPointC = dp;
 
-          if (Array.isArray(data.hourly.precipitation)) {
-            for (let j = Math.max(0, bestIdx - 3); j <= bestIdx; j++) {
-              recentRainMm += Number(data.hourly.precipitation[j] || 0);
+          const hPrecip = data.hourly.precipitation;
+          const hEt0 = data.hourly.et0_fao_evapotranspiration;
+          const hRad = data.hourly.shortwave_radiation;
+
+          for (let j = Math.max(0, bestIdx - 168); j <= bestIdx; j++) {
+            const hrsAgo = bestIdx - j;
+            const pVal = hPrecip ? Math.max(0, Number(hPrecip[j] || 0)) : 0;
+            const eVal = hEt0 ? Math.max(0, Number(hEt0[j] || 0)) : 0.11;
+            rain7dMm += pVal;
+            et7dMm += eVal;
+            if (hrsAgo <= 24) {
+              rain24hMm += pVal;
+              et24hMm += eVal;
+            }
+            if (hrsAgo <= 6) {
+              rain6hMm += pVal;
+              if (pVal >= 0.25 && hrsAgo >= 1 && !weather.lastRainStopMs) {
+                weather.lastRainStopMs = nowMs - hrsAgo * 3600000 * 0.5;
+              }
+            }
+            if (hrsAgo <= 72 && hRad && Number.isFinite(hRad[j])) {
+              solar72hWh += Math.max(0, Number(hRad[j]));
+              solarCount72h++;
             }
           }
         }
 
-        const baseSoilWet = Math.max(0, Math.min(1, (soilMoist - 0.07) / 0.35));
-        const recentBoost = Math.min(0.5, recentRainMm / 5.0);
-        const rainMudFloor = rainInt > 0.05 ? Math.min(1.0, 0.58 + rainInt * 0.42) : 0.0;
-        const soilWet = Math.max(0, Math.min(1, Math.max(baseSoilWet + recentBoost * 0.65, rainMudFloor)));
-
-        const srIso = data.daily && data.daily.sunrise && data.daily.sunrise[0];
-        const ssIso = data.daily && data.daily.sunset && data.daily.sunset[0];
-        if (srIso) weather.sunriseMs = new Date(srIso).getTime();
-        if (ssIso) weather.sunsetMs = new Date(ssIso).getTime();
+        weather.rain7dMm = rain7dMm;
+        weather.et7dMm = et7dMm;
+        weather.fogFactor = fogAmt;
         if (Number.isFinite(c.temperature_2m)) weather.tempC = Number(c.temperature_2m);
-        const lunarNow = computeAstronomicalLunarState(new Date());
-        weather.moonCycle = lunarNow.cycle;
-        weather.moonIllum = lunarNow.illumination;
-        const targetNow = c.time ? new Date(c.time) : new Date();
+        if (Number.isFinite(c.relative_humidity_2m)) weather.rhPct = Number(c.relative_humidity_2m);
+        weather.dewPointC = dewPointC;
 
-        const tf = computeLocalTimeFactors(
-          targetNow, srIso, ssIso, Number(c.is_day),
-          Number(c.relative_humidity_2m || 80), Number(c.temperature_2m || 21), dewPointC
-        );
+        if (solarCount72h > 12) {
+          const avgWm2 = solar72hWh / solarCount72h;
+          weather.cumSolar3dFactor = Math.max(0.25, Math.min(1.0, avgWm2 / 195.0));
+        }
+
+        const net7dBalance = (rain7dMm - et7dMm * 0.85) / 42.0;
+        const baseSurfWet = Math.max(0, Math.min(1, (surfMoist - 0.08) / 0.34));
+        const recentSurfBoost = Math.min(0.48, rain6hMm / 5.5) + Math.max(-0.18, Math.min(0.22, net7dBalance * 0.24));
+        const rainMudFloor = rainInt > 0.06 ? Math.min(1.0, 0.58 + rainInt * 0.42) : 0.0;
+        const surfWet = Math.max(0.02, Math.min(1.0, Math.max(baseSurfWet + recentSurfBoost, rainMudFloor)));
+
+        const baseDeepWet = Math.max(0, Math.min(1, (deepMoist - 0.09) / 0.33));
+        const deepWet = Math.max(0.08, Math.min(1.0, baseDeepWet * 0.72 + Math.max(0, Math.min(1, 0.38 + net7dBalance * 0.52)) * 0.28 + rainInt * 0.18));
+
+        const stormPool24 = Math.max(0, (rain24hMm - et24hMm * 0.55) / 14.0);
+        const recentPool6 = Math.max(0, rain6hMm / 4.2);
+        const multiDayWaterTable = Math.max(0, (rain7dMm - et7dMm) / 68.0) * 0.42;
+        const puddleLvl = Math.max(0.0, Math.min(1.0, Math.max(rainInt * 0.88, recentPool6 * 0.78 + stormPool24 * 0.55 + multiDayWaterTable)));
+
+        const mossLush = Math.max(0.16, Math.min(1.0, 0.36 + net7dBalance * 0.48 + deepWet * 0.26));
 
         weather.live.windMph = wSpeed;
         weather.live.gustMph = wGust;
         weather.live.windDirRad = (wDirDeg * Math.PI) / 180;
         weather.live.rainIntensity = rainInt;
-        weather.live.soilWetness = soilWet;
-        weather.live.cloudCover = Math.max(0, Math.min(1, Number(c.cloud_cover || 30) / 100));
-        weather.live.nightFactor = tf.nightFactor;
-        weather.live.sunElevation = tf.sunElevation;
-        weather.live.sunAzimuth = tf.sunAzimuth;
-        weather.live.dewFactor = Math.max(tf.dewFactor, rainInt * 0.85);
+        weather.live.soilWetness = surfWet;
+        weather.live.deepSoilWetness = deepWet;
+        weather.live.puddleLevel = puddleLvl;
+        weather.live.mossLushness = mossLush;
+        weather.live.cloudCover = Math.max(0, Math.min(1, Math.max(fogAmt * 0.85, Number(c.cloud_cover || 30) / 100)));
+
+        const phys = evaluateLiveDiurnalAndBrixPhysiology(new Date());
+        Object.assign(weather.live, phys);
 
         if ((snapImmediately || !weather.fetchedOnce) && weather.mode === 0) {
           Object.assign(weather.cur, weather.live);
@@ -803,7 +951,6 @@
       let hasPreciseDeviceGps = false;
 
       (function seedInitialClockAndEdgeState() {
-        // 1. Check cached device GPS first
         const hadCached = (function () {
           try {
             const raw = localStorage.getItem(GPS_CACHE_KEY);
@@ -818,24 +965,30 @@
           return false;
         })();
 
-        // 2. Zero-Prompt Cloudflare Edge Hydration (`window.__KALO_EDGE_BOOT__` injected by worker.js!)
         const edgeBoot = window.__KALO_EDGE_BOOT__;
         if (edgeBoot && typeof edgeBoot === "object") {
-          if (!hadCached && Number.isFinite(edgeBoot.lat) && Number.isFinite(edgeBoot.lon)) {
-            weather.lat = edgeBoot.lat;
-            weather.lon = edgeBoot.lon;
-          }
-          if (edgeBoot.weather && applyOpenMeteoPayload(edgeBoot.weather, true)) {
+          if (!hadCached) {
+            const safeCoords = resolveTimezoneSanitizedCoords(edgeBoot.lat, edgeBoot.lon);
+            const poPMismatch = Number.isFinite(edgeBoot.lon) && Math.abs(safeCoords.lon - edgeBoot.lon) > 12.0;
+            weather.lat = safeCoords.lat;
+            weather.lon = safeCoords.lon;
+            if (!poPMismatch && edgeBoot.weather && applyOpenMeteoPayload(edgeBoot.weather, true)) {
+              weather.lastFetchMs = Date.now();
+              return;
+            }
+          } else if (edgeBoot.weather && applyOpenMeteoPayload(edgeBoot.weather, true)) {
             weather.lastFetchMs = Date.now();
             return;
           }
+        } else if (!hadCached) {
+          const safeCoords = resolveTimezoneSanitizedCoords(NaN, NaN);
+          weather.lat = safeCoords.lat;
+          weather.lon = safeCoords.lon;
         }
 
-        const f = computeLocalTimeFactors(new Date(), null, null, null, 84, 20, 18.5);
-        weather.live.nightFactor = weather.cur.nightFactor = f.nightFactor;
-        weather.live.sunElevation = weather.cur.sunElevation = f.sunElevation;
-        weather.live.sunAzimuth = weather.cur.sunAzimuth = f.sunAzimuth;
-        weather.live.dewFactor = weather.cur.dewFactor = f.dewFactor;
+        const phys = evaluateLiveDiurnalAndBrixPhysiology(new Date());
+        Object.assign(weather.live, phys);
+        Object.assign(weather.cur, weather.live);
       })();
 
       async function fetchLiveWeather(force) {
@@ -843,23 +996,16 @@
         if (!force && nowMs - weather.lastFetchMs < 45000) return;
         weather.lastFetchMs = nowMs;
 
-        // Try same-origin Cloudflare Worker edge-weather proxy first when deployed over HTTP(S), falling back directly to Open-Meteo!
         if (location.protocol === "https:" || location.protocol === "http:") {
           try {
-            const edgeQ = hasPreciseDeviceGps
-              ? ("/api/edge-weather?lat=" + encodeURIComponent(weather.lat.toFixed(5)) + "&lon=" + encodeURIComponent(weather.lon.toFixed(5)))
-              : "/api/edge-weather";
+            const edgeQ = "/api/edge-weather?lat=" + encodeURIComponent(weather.lat.toFixed(5)) + "&lon=" + encodeURIComponent(weather.lon.toFixed(5));
             const eCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-            const eTid = eCtrl ? setTimeout(function () { eCtrl.abort(); }, 2600) : null;
+            const eTid = eCtrl ? setTimeout(function () { eCtrl.abort(); }, 2800) : null;
             const eRes = await fetch(edgeQ, { cache: "no-store", signal: eCtrl ? eCtrl.signal : undefined });
             if (eTid) clearTimeout(eTid);
             if (eRes.ok && (eRes.headers.get("content-type") || "").indexOf("application/json") !== -1) {
               const eJson = await eRes.json();
               if (eJson && eJson.weather) {
-                if (!hasPreciseDeviceGps && Number.isFinite(eJson.lat) && Number.isFinite(eJson.lon)) {
-                  weather.lat = eJson.lat;
-                  weather.lon = eJson.lon;
-                }
                 if (applyOpenMeteoPayload(eJson.weather, false)) return;
               }
             }
@@ -871,13 +1017,14 @@
           encodeURIComponent(weather.lat.toFixed(5)) +
           "&longitude=" +
           encodeURIComponent(weather.lon.toFixed(5)) +
+          "&past_days=7&forecast_days=2" +
           "&current=temperature_2m,relative_humidity_2m,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m" +
-          "&hourly=soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,dew_point_2m,precipitation" +
-          "&daily=sunrise,sunset&timezone=auto&wind_speed_unit=mph";
+          "&hourly=soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm,dew_point_2m,precipitation,et0_fao_evapotranspiration,shortwave_radiation" +
+          "&daily=sunrise,sunset,precipitation_sum,et0_fao_evapotranspiration,shortwave_radiation_sum&timezone=auto&wind_speed_unit=mph";
 
         try {
           const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-          const tId = ctrl ? setTimeout(function () { ctrl.abort(); }, 4500) : null;
+          const tId = ctrl ? setTimeout(function () { ctrl.abort(); }, 5000) : null;
           const res = await fetch(url, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
           if (tId) clearTimeout(tId);
           if (!res.ok) return;
@@ -912,30 +1059,42 @@
       function getTargetWeatherState() {
         if (weather.mode === 1) {
           return {
-            windMph: 4.2, gustMph: 7.5, windDirRad: 1.1,
-            rainIntensity: 0.0, soilWetness: 0.36, dewFactor: 1.0,
-            nightFactor: 0.0, cloudCover: 0.14, sunAzimuth: 1.24, sunElevation: 0.28
+            windMph: 3.6, gustMph: 6.4, windDirRad: 1.1,
+            rainIntensity: 0.0, soilWetness: 0.44, deepSoilWetness: 0.62,
+            puddleLevel: 0.28, mossLushness: 0.72,
+            dewFactor: 1.0, dawnFactor: 1.0,
+            brixLevel: 0.32, turgorLevel: 0.48, guttationFactor: 0.95,
+            nightFactor: 0.0, cloudCover: 0.12, sunAzimuth: 1.32, sunElevation: 0.16
           };
         }
         if (weather.mode === 2) {
           return {
-            windMph: 11.5, gustMph: 18.0, windDirRad: 1.02,
-            rainIntensity: 0.0, soilWetness: 0.02, dewFactor: 0.0,
-            nightFactor: 0.0, cloudCover: 0.10, sunAzimuth: 0.28, sunElevation: 1.05
+            windMph: 11.0, gustMph: 17.5, windDirRad: 1.02,
+            rainIntensity: 0.0, soilWetness: 0.04, deepSoilWetness: 0.38,
+            puddleLevel: 0.0, mossLushness: 0.30,
+            dewFactor: 0.0, dawnFactor: 0.0,
+            brixLevel: 0.96, turgorLevel: 0.94, guttationFactor: 0.0,
+            nightFactor: 0.0, cloudCover: 0.08, sunAzimuth: -0.35, sunElevation: 0.98
           };
         }
         if (weather.mode === 3) {
           return {
             windMph: 15.5, gustMph: 25.0, windDirRad: 0.88,
-            rainIntensity: 0.94, soilWetness: 1.0, dewFactor: 0.96,
+            rainIntensity: 0.94, soilWetness: 1.0, deepSoilWetness: 1.0,
+            puddleLevel: 0.96, mossLushness: 0.95,
+            dewFactor: 0.96, dawnFactor: 0.0,
+            brixLevel: 0.54, turgorLevel: 0.78, guttationFactor: 0.0,
             nightFactor: 0.0, cloudCover: 0.94, sunAzimuth: 0.45, sunElevation: 0.58
           };
         }
         if (weather.mode === 4) {
           return {
-            windMph: 1.6, gustMph: 3.0, windDirRad: 1.15,
-            rainIntensity: 0.0, soilWetness: 0.24, dewFactor: 0.32,
-            nightFactor: 1.0, cloudCover: 0.18, sunAzimuth: -1.3, sunElevation: -0.35
+            windMph: 1.5, gustMph: 2.8, windDirRad: 1.15,
+            rainIntensity: 0.0, soilWetness: 0.36, deepSoilWetness: 0.56,
+            puddleLevel: 0.34, mossLushness: 0.68,
+            dewFactor: 0.42, dawnFactor: 0.0,
+            brixLevel: 0.36, turgorLevel: 0.52, guttationFactor: 0.25,
+            nightFactor: 1.0, cloudCover: 0.14, sunAzimuth: -1.3, sunElevation: -0.45
           };
         }
         return weather.live;
@@ -1806,49 +1965,57 @@
 
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
-      function buildStudioEnvMap(modeType) {
+      function buildStudioEnvMap(mode) {
         const envScene = new THREE.Scene();
+        const isNight = mode === "night";
+        const isRain = mode === "rain";
+        const isDawn = mode === "dawn";
+
         const domeGeo = new THREE.SphereGeometry(14, 24, 16);
         const pos = domeGeo.attributes.position;
         const cols = [];
-        const isNight = modeType === "night";
-        const isRain = modeType === "rain";
-        const cTop = new THREE.Color(isNight ? 0x0b1622 : (isRain ? 0x9fb2bf : 0xddebf5));
-        const cMid = new THREE.Color(isNight ? 0x1d1c14 : (isRain ? 0x5c6d63 : 0x5a764c));
-        const cBot = new THREE.Color(isNight ? 0x070503 : 0x1b120c);
+        const cTop = new THREE.Color(isNight ? 0x091422 : (isDawn ? 0x6882b2 : (isRain ? 0x9fb2bf : 0xddebf5)));
+        const cMid = new THREE.Color(isNight ? 0x07101a : (isDawn ? 0xf4a462 : (isRain ? 0x5c6d63 : 0x5a764c)));
+        const cBot = new THREE.Color(isNight ? 0x020406 : (isDawn ? 0x281b13 : 0x1b120c));
         const tmp = new THREE.Color();
         for (let i = 0; i < pos.count; i++) {
-          const ny = pos.getY(i) / 14;
-          if (ny >= 0) tmp.copy(cMid).lerp(cTop, Math.pow(ny, 0.6));
-          else tmp.copy(cMid).lerp(cBot, Math.min(1, -ny * 1.4));
+          const ny = Math.max(-1, Math.min(1, pos.getY(i) / 14));
+          if (ny >= 0) tmp.copy(cMid).lerp(cTop, Math.pow(ny, 0.58));
+          else tmp.copy(cMid).lerp(cBot, Math.min(1, (-ny) * 1.35));
           cols.push(tmp.r, tmp.g, tmp.b);
         }
         domeGeo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
         envScene.add(new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
 
-        const skyCardMat = new THREE.MeshBasicMaterial({
-          color: isNight ? 0xffd29d : (isRain ? 0xe4eff7 : 0xffffff),
+        const cardIntensity = isNight ? 0.125 : (isDawn ? 1.75 : (isRain ? 0.72 : 1.35));
+        const keyCardMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(isNight ? 0x6f9bc4 : (isDawn ? 0xffa858 : 0xfff7e8)).multiplyScalar(cardIntensity),
           side: THREE.DoubleSide
         });
-        const topCard = new THREE.Mesh(new THREE.PlaneGeometry(isNight ? 5.0 : 12.0, isNight ? 5.0 : 9.0), skyCardMat);
-        topCard.position.set(isNight ? 0.8 : 0.0, 10.5, isNight ? 2.5 : -2.5);
-        topCard.lookAt(0, 0, 1.0);
-        envScene.add(topCard);
+        const keyCard = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 5.0), keyCardMat);
+        keyCard.position.set(isDawn ? 8.2 : 5.5, isDawn ? 3.2 : 8.5, 5.5);
+        keyCard.lookAt(0, 0.5, 1.2);
+        envScene.add(keyCard);
 
-        const frontCardMat = new THREE.MeshBasicMaterial({
-          color: isNight ? 0xffb870 : 0xd8e8f2,
-          side: THREE.DoubleSide
-        });
-        const frontCard = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 4.0), frontCardMat);
-        frontCard.position.set(-2.5, 3.8, 9.5);
-        frontCard.lookAt(0, -0.5, 1.4);
-        envScene.add(frontCard);
+        if (!isNight) {
+          const frontCardMat = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(isDawn ? 0x8ca6d6 : 0xddeeff).multiplyScalar(isDawn ? 0.42 : (isRain ? 0.48 : 0.65)),
+            side: THREE.DoubleSide
+          });
+          const frontCard = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 4.0), frontCardMat);
+          frontCard.position.set(-2.5, 3.8, 9.5);
+          frontCard.lookAt(0, -0.5, 1.4);
+          envScene.add(frontCard);
+        }
 
-        return pmrem.fromScene(envScene, 0.035).texture;
+        const tex = pmrem.fromScene(envScene, 0.035).texture;
+        return tex;
       }
       const envDayTex = buildStudioEnvMap("day");
+      const envDawnTex = buildStudioEnvMap("dawn");
       const envRainTex = buildStudioEnvMap("rain");
       const envNightTex = buildStudioEnvMap("night");
+      pmrem.dispose();
       scene.environment = envDayTex;
       portalScene.environment = envDayTex;
 
@@ -1910,8 +2077,125 @@
       });
       const nightHazePlane = new THREE.Mesh(nightHazeGeo, nightHazeMat);
       nightHazePlane.position.set(0.0, 1.55, 0.20);
+      nightHazePlane.visible = false;
       nightHazePlane.raycast = function () {};
       scene.add(nightHazePlane);
+
+      // 3D Astronomical Phase-Accurate Cratered Moon Orb + Cloud-Diffused Silver Corona in the Upper Canopy Sky Gap!
+      const celestialMoonGroup = new THREE.Group();
+      celestialMoonGroup.position.set(-1.35, 3.95, -4.55);
+      scene.add(celestialMoonGroup);
+
+      const moonUniforms = {
+        uSunDirLocal: { value: new THREE.Vector3(0.8, 0.1, 0.5).normalize() },
+        uOpacity: { value: 0.0 },
+        uCloud: { value: 0.25 },
+        uIllum: { value: 0.5 }
+      };
+
+      const moonDiscMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: moonUniforms,
+        vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: [
+          "uniform vec3 uSunDirLocal; uniform float uOpacity; uniform float uCloud; uniform float uIllum;",
+          "varying vec2 vUv;",
+          "float hM(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+          "float nM(vec2 p){",
+          "  vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);",
+          "  return mix(mix(hM(i), hM(i+vec2(1,0)), f.x), mix(hM(i+vec2(0,1)), hM(i+vec2(1,1)), f.x), f.y);",
+          "}",
+          "float fbmM(vec2 p){ return nM(p)*0.52 + nM(p*2.3+3.1)*0.28 + nM(p*5.4-1.7)*0.14 + nM(p*12.0)*0.06; }",
+          "void main(){",
+          "  vec2 q = (vUv - 0.5) * 2.0;",
+          "  float r2 = dot(q, q);",
+          "  if (r2 > 1.0) discard;",
+          "  float z = sqrt(max(0.0, 1.0 - r2));",
+          "  vec3 N = normalize(vec3(q.x, q.y, z));",
+          "  vec2 sp = N.xy / (0.58 + 0.42 * N.z);",
+          "  float maria = fbmM(sp * 2.2 + vec2(0.8, -0.35));",
+          "  float craters = nM(sp * 11.5) * 0.6 + nM(sp * 24.0) * 0.4;",
+          "  float mareMask = smoothstep(0.44, 0.68, maria);",
+          "  vec3 regolith = mix(vec3(0.92, 0.94, 0.96), vec3(0.54, 0.58, 0.64), mareMask * 0.82);",
+          "  regolith *= (0.90 + 0.16 * craters);",
+          "  vec3 bumpN = normalize(N + vec3((craters - 0.5) * 0.12, (maria - 0.5) * 0.10, 0.0));",
+          "  float ndl = dot(bumpN, normalize(uSunDirLocal));",
+          "  float lit = smoothstep(-0.045, 0.085, ndl) * (0.62 + 0.38 * clamp(ndl * 1.35, 0.0, 1.0));",
+          "  float earthshine = 0.032 + 0.038 * (1.0 - uIllum);",
+          "  float limbSoft = smoothstep(1.0, 0.90, sqrt(r2));",
+          "  vec3 moonCol = regolith * (earthshine + lit * 1.18) * mix(1.0, 0.72, uCloud * 0.65);",
+          "  float alpha = limbSoft * uOpacity * clamp(0.32 + lit * 0.78, 0.0, 1.0);",
+          "  gl_FragColor = vec4(moonCol, alpha);",
+          "}"
+        ].join("\n")
+      });
+      const moonDiscMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.54), moonDiscMat);
+      moonDiscMesh.raycast = function () {};
+      celestialMoonGroup.add(moonDiscMesh);
+
+      const moonCoronaMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: moonUniforms,
+        vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: [
+          "uniform float uOpacity; uniform float uCloud; uniform float uIllum; varying vec2 vUv;",
+          "void main(){",
+          "  float d = length((vUv - 0.5) * 2.0);",
+          "  float core = exp(-d * d * 7.5) * (0.24 + 0.34 * uCloud);",
+          "  float wide = exp(-d * d * 2.2) * (0.09 + 0.16 * uCloud);",
+          "  float a = (core + wide) * uOpacity * (0.16 + 0.84 * uIllum) * smoothstep(1.0, 0.15, d);",
+          "  gl_FragColor = vec4(0.66, 0.82, 0.98, a);",
+          "}"
+        ].join("\n")
+      });
+      const moonCoronaMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 2.55), moonCoronaMat);
+      moonCoronaMesh.position.z = -0.02;
+      moonCoronaMesh.raycast = function () {};
+      celestialMoonGroup.add(moonCoronaMesh);
+
+      // Slanted Eastern Morning Sun Crepuscular Rays
+      const dawnSunbeamGroup = new THREE.Group();
+      scene.add(dawnSunbeamGroup);
+      const dawnBeamUniforms = {
+        uStrength: { value: 0.0 },
+        uTime: { value: 0.0 }
+      };
+      const dawnBeamMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: dawnBeamUniforms,
+        vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: [
+          "uniform float uStrength; uniform float uTime; varying vec2 vUv;",
+          "void main(){",
+          "  if (uStrength < 0.002) discard;",
+          "  float xFade = pow(sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265), 1.85);",
+          "  float yFade = smoothstep(0.0, 0.24, vUv.y) * pow(1.0 - vUv.y, 0.72);",
+          "  float shimmer = 0.78 + 0.22 * sin(vUv.x * 9.0 + vUv.y * 4.0 + uTime * 0.55);",
+          "  vec3 dawnGold = mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.86, 0.52), vUv.y);",
+          "  gl_FragColor = vec4(dawnGold, xFade * yFade * shimmer * uStrength);",
+          "}"
+        ].join("\n")
+      });
+      const dawnRaySpecs = [
+        { x: 1.25, y: 3.35, z: -0.65, w: 1.75, h: 6.8, rz:  0.52, ry: -0.08 },
+        { x: 0.35, y: 2.95, z: -0.15, w: 2.05, h: 7.0, rz:  0.55, ry: -0.04 },
+        { x:-0.55, y: 2.55, z:  0.20, w: 1.55, h: 6.2, rz:  0.57, ry:  0.03 },
+        { x: 1.75, y: 3.85, z: -1.35, w: 2.15, h: 7.2, rz:  0.49, ry: -0.12 }
+      ];
+      for (let db = 0; db < dawnRaySpecs.length; db++) {
+        const rs = dawnRaySpecs[db];
+        const bm = new THREE.Mesh(new THREE.PlaneGeometry(rs.w, rs.h), dawnBeamMat);
+        bm.position.set(rs.x, rs.y, rs.z);
+        bm.rotation.set(0.08, rs.ry, rs.rz);
+        bm.raycast = function () {};
+        dawnSunbeamGroup.add(bm);
+      }
 
       const portalAmbient = new THREE.AmbientLight(0xdce8d5, 0.09);
       portalScene.add(portalAmbient);
@@ -2059,13 +2343,14 @@
       const soilTouchTex = new THREE.CanvasTexture(soilTouchCanvas);
       let soilTouchDirty = false;
 
-      function stampSoilTouch(uvX, uvY, radiusPx, furrowAmt, wetAmt) {
+      function stampSoilTouch(uvX, uvY, radiusPx, furrowAmt, wetAmt, dryDustAdd) {
         const cx = uvX * 256;
         const cy = (1.0 - uvY) * 256;
         const grad = soilTouchCtx.createRadialGradient(cx, cy, 0, cx, cy, radiusPx);
         const rCol = Math.round(Math.min(255, furrowAmt * 255));
         const gCol = Math.round(Math.min(255, wetAmt * 255));
-        grad.addColorStop(0, "rgba(" + rCol + "," + gCol + ",0,0.58)");
+        const bCol = Math.round(Math.min(255, (dryDustAdd || 0) * 255));
+        grad.addColorStop(0, "rgba(" + rCol + "," + gCol + "," + bCol + ",0.68)");
         grad.addColorStop(1, "rgba(0,0,0,0)");
         soilTouchCtx.globalCompositeOperation = "lighter";
         soilTouchCtx.fillStyle = grad;
@@ -2174,7 +2459,10 @@
       const rainforestBackdropUniforms = {
         uMap: { value: null },
         uNight: { value: 0.0 },
+        uDawn: { value: 0.0 },
         uMoonIllum: { value: initLunar.illumination },
+        uMoonUp: { value: 0.5 },
+        uMoonUv: { value: new THREE.Vector2(0.38, 0.82) },
         uRain: { value: 0.0 },
         uDew: { value: 0.0 },
         uCloud: { value: 0.3 },
@@ -2185,7 +2473,12 @@
       };
 
       const soilSharedUniforms = {
-        uWetness: { value: 0.35 },
+        uWetness: { value: 0.38 },
+        uDeepWetness: { value: 0.48 },
+        uPuddleLevel: { value: 0.14 },
+        uMossLush: { value: 0.52 },
+        uMoonLight: { value: 0.25 },
+        uDawn: { value: 0.0 },
         uTime: { value: 0.0 },
         uRain: { value: 0.0 },
         uNight: { value: 0.0 },
@@ -2196,6 +2489,8 @@
         uTouchMap: { value: soilTouchTex },
         uSoilTex: { value: null }
       };
+
+      let getWorldTopSoilY = function (_x, _z) { return 0.04; };
 
       const cormPhys = {
         tiltX: 0,
@@ -2266,6 +2561,11 @@
       function applyUnifiedSoilShader(material, allowPoreOpening) {
         material.onBeforeCompile = function (shader) {
           shader.uniforms.uWetness = soilSharedUniforms.uWetness;
+          shader.uniforms.uDeepWetness = soilSharedUniforms.uDeepWetness;
+          shader.uniforms.uPuddleLevel = soilSharedUniforms.uPuddleLevel;
+          shader.uniforms.uMossLush = soilSharedUniforms.uMossLush;
+          shader.uniforms.uMoonLight = soilSharedUniforms.uMoonLight;
+          shader.uniforms.uDawn = soilSharedUniforms.uDawn;
           shader.uniforms.uTime = soilSharedUniforms.uTime;
           shader.uniforms.uRain = soilSharedUniforms.uRain;
           shader.uniforms.uNight = soilSharedUniforms.uNight;
@@ -2298,7 +2598,7 @@
               "#include <common>",
               [
                 "#include <common>",
-                "uniform float uWetness; uniform float uTime; uniform float uRain; uniform float uNight;",
+                "uniform float uWetness; uniform float uDeepWetness; uniform float uPuddleLevel; uniform float uMossLush; uniform float uMoonLight; uniform float uDawn; uniform float uTime; uniform float uRain; uniform float uNight;",
                 "uniform float uSoilPoreOpen; uniform vec3 uSoilPoreCenter;",
                 "uniform sampler2D uTouchMap;",
                 "varying vec3 vWorldPosSoil; varying vec3 vWorldNormSoil; varying vec2 vTouchUvSoil;",
@@ -2328,37 +2628,46 @@
                 "float n2 = noiseS(vWorldPosSoil.xy * 6.8 - vWorldPosSoil.z * 5.2);",
                 "float mossN = noiseS(vWorldPosSoil.xz * 4.4 + 3.7) * 0.62 + noiseS(vWorldPosSoil.xz * 11.5 - 1.9) * 0.38;",
                 "float patchVar = n1 * 0.6 + n2 * 0.4;",
-                "// Suppress shiny puddle glare near the cutaway bevel lip AND under the left fern/ginger moss bed (zero shiny ground smudge!):",
-                "float awayFromLip = (1.0 - smoothstep(0.85, 1.24, vWorldPosSoil.z)) * smoothstep(-0.95, -0.35, vWorldPosSoil.x);",
-                "float puddleHollow = smoothstep(0.56, 0.88, patchVar) * upFacing * awayFromLip;",
-                "float rivulet = pow(noiseS(vec2(vWorldPosSoil.x * 8.2, vWorldPosSoil.y * 1.35 + uTime * 0.45 * uRain)), 2.6) * frontFacing * (uRain * 0.8 + uWetness * 0.25);",
-                "float localWet = clamp(uWetness * 1.06 + (patchVar - 0.45) * 0.22 + puddleHollow * uWetness * 0.35 + rivulet * 0.45 + tSamp.g * 0.65, 0.0, 1.0);",
-                "// Rich dark Hawaiian volcanic loam on vertical cutaway + deep wet mossy humus & fern-litter duff on top forest floor:",
+                "float awayFromLip = (1.0 - smoothstep(0.82, 1.22, vWorldPosSoil.z)) * smoothstep(-1.15, -0.32, vWorldPosSoil.x);",
+                "float basinShape = noiseS(vWorldPosSoil.xz * 1.95 + vec2(1.4, -0.8)) * 0.68 + noiseS(vWorldPosSoil.xz * 5.2) * 0.32;",
+                "float puddleThreshold = mix(0.90, 0.50, clamp(uPuddleLevel, 0.0, 1.0));",
+                "float puddlePool = smoothstep(puddleThreshold, puddleThreshold + 0.11, basinShape) * smoothstep(0.84, 0.99, upFacing) * awayFromLip * step(0.03, uPuddleLevel);",
+                "float puddleWetHalo = smoothstep(puddleThreshold - 0.14, puddleThreshold + 0.04, basinShape) * upFacing * awayFromLip * clamp(uPuddleLevel * 1.4, 0.0, 1.0);",
+                "float depthBelowLip = clamp((-0.05 - vWorldPosSoil.y) / 0.68, 0.0, 1.0);",
+                "float horizonWet = mix(uWetness, uDeepWetness, depthBelowLip * frontFacing);",
+                "float rivulet = pow(noiseS(vec2(vWorldPosSoil.x * 8.2, vWorldPosSoil.y * 1.35 + uTime * 0.45 * uRain)), 2.6) * frontFacing * (uRain * 0.85 + uDeepWetness * 0.30);",
+                "float localWet = clamp(horizonWet * 1.05 + (patchVar - 0.45) * 0.20 + puddleWetHalo * 0.42 + rivulet * 0.45 + tSamp.g * 0.72, 0.0, 1.0);",
                 "diffuseColor.rgb = pow(clamp(diffuseColor.rgb, 0.0, 1.0), vec3(1.20)) * vec3(1.06, 0.92, 0.80);",
-                "vec3 dryCol = vec3(0.50, 0.38, 0.29);",
-                "vec3 wetCol = vec3(0.15, 0.11, 0.088);",
+                "vec3 dryCol = vec3(0.56, 0.42, 0.31);",
+                "vec3 wetCol = vec3(0.14, 0.10, 0.078);",
                 "diffuseColor.rgb *= mix(dryCol, wetCol, pow(localWet, 0.72));",
                 "float topFloorMask = smoothstep(0.14, 0.76, upFacing);",
                 "float fernUnderstoryShade = 1.0 - smoothstep(-1.15, 1.25, vWorldPosSoil.z) * 0.35;",
                 "float camDistSoil = length(cameraPosition - vWorldPosSoil);",
                 "float macroVis = (1.0 - smoothstep(1.25, 3.60, camDistSoil)) * topFloorMask;",
-                "vec3 darkHumus = mix(vec3(0.044, 0.032, 0.023), vec3(0.028, 0.046, 0.022), smoothstep(0.35, 0.76, mossN));",
+                "float mossAmt = smoothstep(mix(0.58, 0.26, uMossLush), 0.82, mossN) * uMossLush;",
+                "vec3 dryTopLoam = vec3(0.082, 0.058, 0.040);",
+                "vec3 wetTopLoam = vec3(0.036, 0.026, 0.019);",
+                "vec3 baseTopHumus = mix(dryTopLoam, wetTopLoam, clamp(uWetness * 1.15 + puddleWetHalo * 0.4, 0.0, 1.0));",
+                "vec3 darkHumus = mix(baseTopHumus, vec3(0.024, 0.048, 0.019), mossAmt);",
                 "float softMossDetail = noiseS(vWorldPosSoil.xz * 22.0 + vec2(3.1, -1.9));",
                 "darkHumus *= mix(1.0, 0.88 + 0.24 * softMossDetail, macroVis * 0.65);",
                 "float uvBlend = (0.80 + 0.16 * fernUnderstoryShade) + macroVis * 0.18;",
                 "diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 0.20, darkHumus, clamp(uvBlend, 0.0, 0.995)), topFloorMask);",
-                "float puddleFilm = smoothstep(0.76, 0.98, localWet) * puddleHollow * uRain;",
-                "diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.042, 0.038), puddleFilm * 0.55);",
-                "diffuseColor.rgb *= (1.0 - tSamp.r * 0.34);",
+                "float puddleRipple = sin(length(vWorldPosSoil.xz * 18.0) - uTime * (1.5 + uRain * 8.0)) * 0.5 + 0.5;",
+                "vec3 puddleSkyTint = mix(vec3(0.032, 0.044, 0.048), vec3(0.085, 0.058, 0.032), uDawn);",
+                "puddleSkyTint = mix(puddleSkyTint, vec3(0.018, 0.030, 0.046) * (0.35 + 1.35 * uMoonLight), uNight);",
+                "diffuseColor.rgb = mix(diffuseColor.rgb, puddleSkyTint * (0.90 + 0.16 * puddleRipple), puddlePool * 0.78);",
+                "diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - tSamp.r * 0.38), diffuseColor.rgb + vec3(0.065, 0.048, 0.032) * tSamp.b, (1.0 - localWet) * 0.75);",
                 "if (uSoilPoreOpen > 0.01) {",
                 "  float dRim = length(vWorldPosSoil.xy - uSoilPoreCenter.xy);",
                 "  float rimGlow = (1.0 - smoothstep(0.14 * uSoilPoreOpen, 0.24 * uSoilPoreOpen, dRim)) * uSoilPoreOpen;",
                 "  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.035, 0.02), rimGlow * 0.85);",
                 "}",
                 "float backFade = smoothstep(-2.55, -0.35, vWorldPosSoil.z);",
-                "float radialPool = 1.0 - smoothstep(1.55, 3.85, length(vWorldPosSoil.xy - vec2(0.05, -0.35)));",
-                "float nightEdgeVignette = mix(1.0, backFade * (0.22 + 0.78 * radialPool), uNight);",
-                "diffuseColor.rgb *= mix(0.55 + 0.45 * backFade, nightEdgeVignette, uNight);"
+                "float radialPool = 1.0 - smoothstep(1.65, 4.10, length(vWorldPosSoil.xy - vec2(0.0, -0.25)));",
+                "float nightDarkFloor = (0.14 + 0.56 * uMoonLight) * backFade * (0.35 + 0.65 * radialPool);",
+                "diffuseColor.rgb *= mix(1.0, nightDarkFloor, uNight);"
               ].join("\n")
             )
 
@@ -2366,10 +2675,11 @@
               "#include <roughnessmap_fragment>",
               [
                 "#include <roughnessmap_fragment>",
-                "float baseRough = mix(0.97, 0.24, pow(localWet, 0.85) * frontFacing);",
-                "// Keep horizontal forest floor velvety matte-damp humus so sky light never washes it gray:",
-                "roughnessFactor = mix(baseRough, mix(0.96, 0.78, localWet), topFloorMask);",
-                "roughnessFactor = mix(roughnessFactor, 0.12, puddleFilm * 0.5 + rivulet * 0.45 * frontFacing);"
+                "float baseRough = mix(0.97, 0.22, pow(localWet, 0.85) * frontFacing);",
+                "roughnessFactor = mix(baseRough, mix(0.97, 0.74, localWet), topFloorMask);",
+                "roughnessFactor = mix(roughnessFactor, 0.14, clamp(tSamp.g * 0.85 + rivulet * 0.45 * frontFacing, 0.0, 1.0));",
+                "roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.66), uNight * frontFacing * 0.92);",
+                "roughnessFactor = mix(roughnessFactor, 0.038, puddlePool * 0.94);"
               ].join("\n")
             );
         };
@@ -2578,6 +2888,10 @@
           shader.uniforms.uIrisMaxR = leafUniforms.uIrisMaxR;
           shader.uniforms.uLeafSize = leafUniforms.uLeafSize;
           shader.uniforms.uCupDepth = leafUniforms.uCupDepth;
+          shader.uniforms.uTurgorLift = leafUniforms.uTurgorLift;
+          shader.uniforms.uBrixVigor = leafUniforms.uBrixVigor;
+          shader.uniforms.uHoldPos = leafUniforms.uHoldPos;
+          shader.uniforms.uHoldPull = leafUniforms.uHoldPull;
 
           shader.vertexShader = shader.vertexShader
             .replace(
@@ -2586,7 +2900,8 @@
                 "#include <common>",
                 "uniform float uTime; uniform float uFlutter; uniform vec3 uTouchPos;",
                 "uniform float uTouchAge; uniform float uTouchAmp; uniform float uPikoIris; uniform float uIrisMaxR; uniform float uLeafSize; uniform float uCupDepth;",
-                "varying vec2 vLeafUv; varying float vPikoOrgR;"
+                "uniform float uTurgorLift; uniform vec3 uHoldPos; uniform float uHoldPull;",
+                "varying vec2 vLeafUv; varying float vPikoOrgR; varying float vRadNorm;"
               ].join("\n")
             )
             .replace(
@@ -2595,14 +2910,19 @@
                 "#include <begin_vertex>",
                 "vLeafUv = uv;",
                 "float radPiko = length(transformed.xz);",
+                "vRadNorm = radPiko / max(0.25, uLeafSize);",
                 "vec2 pikoOff = vec2(transformed.x, transformed.z - " + PIKO_SHIFT_FACTOR.toFixed(3) + " * uLeafSize);",
                 "vPikoOrgR = " + PIKO_ORGANIC_EXPR + ";",
                 "float edgeMask = smoothstep(0.18, 0.85, radPiko);",
+                "transformed.y += uTurgorLift * pow(clamp(vRadNorm * 1.8, 0.0, 1.0), 1.65) * uLeafSize * 0.075;",
+                "if (abs(uHoldPull) > 0.0005) {",
+                "  float dHold = length(transformed.xz - uHoldPos.xz) / max(0.3, uLeafSize);",
+                "  transformed.y -= uHoldPull * exp(-dHold * dHold * 5.2) * uLeafSize * 0.14;",
+                "}",
                 "float kap = sin(uTime * 4.6 + transformed.x * 5.2 + transformed.z * 4.1) * 0.017 * uFlutter * edgeMask;",
                 "kap += sin(uTime * 9.3 + transformed.x * 9.0) * 0.006 * uFlutter * edgeMask;",
                 "transformed.y += kap;",
                 "if (uPikoIris > 0.001) {",
-                "  // Smoothly lift out the piko funnel pit as the opening dilates so the upper center never dips into a pinched eye-slit!",
                 "  float unFunnel = uCupDepth * exp(-(radPiko * radPiko) / max(0.0001, 0.018 * uLeafSize * uLeafSize)) * uLeafSize;",
                 "  transformed.y += unFunnel * uPikoIris * 0.96;",
                 "}",
@@ -2619,9 +2939,9 @@
               "#include <common>",
               [
                 "#include <common>",
-                "uniform float uLeafWet; uniform float uTranslucency; uniform vec3 uTintShift;",
+                "uniform float uLeafWet; uniform float uTranslucency; uniform vec3 uTintShift; uniform float uBrixVigor;",
                 "uniform float uPikoIris; uniform float uIrisMaxR;",
-                "varying vec2 vLeafUv; varying float vPikoOrgR;"
+                "varying vec2 vLeafUv; varying float vPikoOrgR; varying float vRadNorm;"
               ].join("\n")
             )
             .replace(
@@ -2631,8 +2951,12 @@
                 "if (uPikoIris > 0.008 && vPikoOrgR < holeR) discard;",
                 "#include <map_fragment>",
                 "diffuseColor.rgb *= uTintShift;",
+                "vec3 highBrixTone = vec3(0.88, 1.03, 0.96);",
+                "vec3 lowBrixTone  = vec3(1.04, 1.00, 0.90);",
+                "diffuseColor.rgb *= mix(lowBrixTone, highBrixTone, uBrixVigor);",
+                "float pikoAnthocyanin = exp(-vRadNorm * vRadNorm * 58.0) * (0.20 + 0.42 * uBrixVigor);",
+                "diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.11, 0.16), pikoAnthocyanin * (1.0 - uPikoIris));",
                 "if (uPikoIris > 0.008) {",
-                "  // Deep organic burgundy-emerald piko throat shadow right along the opening rim so it feels carved deep into the leaf!",
                 "  float rimBand = 1.0 - smoothstep(holeR, holeR + 0.075, vPikoOrgR);",
                 "  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.14, 0.08), rimBand * 0.78);",
                 "}",
@@ -2645,7 +2969,7 @@
             )
             .replace(
               "#include <roughnessmap_fragment>",
-              ["#include <roughnessmap_fragment>", "roughnessFactor = mix(0.66, 0.24, uLeafWet);"].join("\n")
+              ["#include <roughnessmap_fragment>", "roughnessFactor = mix(mix(0.70, 0.55, uBrixVigor), 0.22, uLeafWet);"].join("\n")
             )
             .replace(
               "#include <emissivemap_fragment>",
@@ -2681,15 +3005,18 @@
             uIrisMaxR: leafUniforms.uIrisMaxR,
             uLeafSize: leafUniforms.uLeafSize,
             uCupDepth: leafUniforms.uCupDepth,
+            uTurgorLift: leafUniforms.uTurgorLift,
             uLeafMap: { value: leafMapTex }
           },
           vertexShader: [
-            "uniform float uTime; uniform float uFlutter; uniform float uPikoIris; uniform float uIrisMaxR; uniform float uLeafSize; uniform float uCupDepth;",
+            "uniform float uTime; uniform float uFlutter; uniform float uPikoIris; uniform float uIrisMaxR; uniform float uLeafSize; uniform float uCupDepth; uniform float uTurgorLift;",
             "varying float vPikoOrgR; varying vec2 vLeafUv;",
             "void main() {",
             "  vLeafUv = uv;",
             "  vec3 transformed = position;",
             "  float radPiko = length(transformed.xz);",
+            "  float vRadNorm = radPiko / max(0.25, uLeafSize);",
+            "  transformed.y += uTurgorLift * pow(clamp(vRadNorm * 1.8, 0.0, 1.0), 1.65) * uLeafSize * 0.075;",
             "  vec2 pikoOff = vec2(transformed.x, transformed.z - " + PIKO_SHIFT_FACTOR.toFixed(3) + " * uLeafSize);",
             "  vPikoOrgR = " + PIKO_ORGANIC_EXPR + ";",
             "  float edgeMask = smoothstep(0.18, 0.85, radPiko);",
@@ -3402,7 +3729,8 @@
        * ========================================================================= */
       const microEcosystem = {
         built: false,
-        domeUniforms: { uTime: { value: 0 } },
+        domeUniforms: { uTime: { value: 0 }, uMoisture: { value: 0.5 }, uBrixExudate: { value: 0.55 } },
+        aggUniforms: null,
         hyphaSurge: 0.0,
         chemoTarget: new THREE.Vector3(0, 0, -2.2),
         chemoStrength: 0.0,
@@ -3410,6 +3738,10 @@
         hyphaCurves: [],
         sporeSpots: [],
         rootTipSpots: [],
+        mucilageCaps: [],
+        exudatePulses: [],
+        arbusculeGroups: [],
+        vorticellae: [],
         nematodes: [],
         tardigrades: [],
         ciliates: [],
@@ -3578,11 +3910,14 @@
 
       // UV-Free 3D Triplanar Humic-Mineral Soil Micro-Aggregate Shader (zero spiky polygon facets, zero polar whirlpool!)
       function makeHumicAggregateMaterial() {
+        const u = {
+          uLightDir1: { value: new THREE.Vector3(0.55, 0.70, 0.45).normalize() },
+          uLightDir2: { value: new THREE.Vector3(-0.60, -0.45, -0.55).normalize() },
+          uGlomalin: { value: 0.65 }
+        };
+        microEcosystem.aggUniforms = u;
         return new THREE.ShaderMaterial({
-          uniforms: {
-            uLightDir1: { value: new THREE.Vector3(0.55, 0.70, 0.45).normalize() },
-            uLightDir2: { value: new THREE.Vector3(-0.60, -0.45, -0.55).normalize() }
-          },
+          uniforms: u,
           vertexShader: [
             "varying vec3 vObjP; varying vec3 vNormW; varying vec3 vViewDir;",
             "void main() {",
@@ -3594,7 +3929,7 @@
             "}"
           ].join("\n"),
           fragmentShader: [
-            "uniform vec3 uLightDir1; uniform vec3 uLightDir2;",
+            "uniform vec3 uLightDir1; uniform vec3 uLightDir2; uniform float uGlomalin;",
             "varying vec3 vObjP; varying vec3 vNormW; varying vec3 vViewDir;",
             "float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }",
             "float n3(vec3 p) {",
@@ -3631,7 +3966,7 @@
             "  // Smooth golden glomalin / mucigel darkfield rim halo (replaces spiky polygonal outer shell!)",
             "  float rim = pow(clamp(1.0 - max(0.0, dot(N, V)), 0.0, 1.0), 2.35);",
             "  vec3 col = baseCol * (0.34 + diff1 * 0.88 + diff2 * 0.28) + vec3(0.95, 0.84, 0.62) * wetSpec;",
-            "  col += vec3(0.76, 0.52, 0.20) * rim * 0.52;",
+            "  col += vec3(0.82, 0.56, 0.22) * rim * (0.32 + 0.48 * uGlomalin);",
             "  gl_FragColor = vec4(col, 1.0);",
             "}"
           ].join("\n")
@@ -3877,6 +4212,33 @@
             }
           }
 
+          microEcosystem.arbusculeGroups.push(arbGroup);
+
+          const mucilageMat = makeDarkfieldPhaseMaterial(0x524016, 0xffe999, 0.13, 2.05, 0.42);
+          const mucilageCap = new THREE.Mesh(new THREE.SphereGeometry(0.35, 18, 14), mucilageMat);
+          const tipPt = pts[pts.length - 1];
+          const tipTan = rCurve.getTangent(1.0);
+          mucilageCap.position.copy(tipPt).addScaledVector(tipTan, 0.04);
+          mucilageCap.scale.set(1.05, 1.25, 1.05);
+          microbeScene.add(mucilageCap);
+          microEcosystem.mucilageCaps.push({ mesh: mucilageCap, mat: mucilageMat, basePos: mucilageCap.position.clone(), phase: rh * 2.1 });
+
+          const exudateGeo = new THREE.SphereGeometry(0.013, 7, 6);
+          const exudateMat = new THREE.MeshBasicMaterial({ color: 0xffe17d, transparent: true, opacity: 0.82 });
+          for (let ex = 0; ex < 14; ex++) {
+            const em = new THREE.Mesh(exudateGeo, exudateMat);
+            microbeScene.add(em);
+            const thetaE = (ex / 14) * Math.PI * 2.0 + rh;
+            const phiE = 0.35 + (ex % 5) * 0.32;
+            microEcosystem.exudatePulses.push({
+              mesh: em,
+              origin: tipPt.clone(),
+              dir: new THREE.Vector3(Math.sin(phiE) * Math.cos(thetaE), -Math.cos(phiE) * 0.65, Math.sin(phiE) * Math.sin(thetaE)).normalize(),
+              prog: ex / 14,
+              speed: 0.18 + (ex % 4) * 0.045
+            });
+          }
+
           for (let rb = 0; rb < 18; rb++) {
             const bm = new THREE.Mesh(rhizoBacGeo, rhizoBacMat);
             microbeScene.add(bm);
@@ -3896,7 +4258,8 @@
         const amfRunnerMat = makeDarkfieldPhaseMaterial(0x4c6042, 0xe8ffa8, 0.34, 1.70, 0.40);
         const septumMat = new THREE.MeshBasicMaterial({ color: 0xfad28c, transparent: true, opacity: 0.62, side: THREE.DoubleSide });
         const packetGeo = new THREE.SphereGeometry(0.016, 8, 8);
-        const packetMat = new THREE.MeshBasicMaterial({ color: 0xdfff86, transparent: true, opacity: 0.88 });
+        const packetMat = new THREE.MeshBasicMaterial({ color: 0xffdf72, transparent: true, opacity: 0.90 });
+        const mineralPacketMat = new THREE.MeshBasicMaterial({ color: 0x80f2ff, transparent: true, opacity: 0.88 });
 
         const primarySeptatePaths = [
           [new THREE.Vector3(-1.32, -1.10, -2.62), new THREE.Vector3(-0.42, -0.38, -2.48), new THREE.Vector3(0.65, 0.35, -2.65), new THREE.Vector3(1.35, 1.80, -3.35)],
@@ -3956,13 +4319,13 @@
           }
 
           for (let pk = 0; pk < 4; pk++) {
-            const pm = new THREE.Mesh(packetGeo, packetMat);
+            const pm = new THREE.Mesh(packetGeo, (pk % 2 === 0) ? packetMat : mineralPacketMat);
             microbeScene.add(pm);
             microEcosystem.hyphaPackets.push({
               mesh: pm,
               curve: hCurve,
               t: pk / 4,
-              speed: (h % 2 === 0 ? 1 : -1) * (0.056 + pk * 0.008)
+              speed: (pk % 2 === 0 ? 1 : -1) * (0.056 + pk * 0.008)
             });
           }
         }
@@ -3974,13 +4337,13 @@
           microbeScene.add(new THREE.Mesh(new THREE.TubeGeometry(bCurve, 44, radB, 8, false), amfRunnerMat));
 
           for (let pk = 0; pk < 2; pk++) {
-            const pm = new THREE.Mesh(packetGeo, packetMat);
+            const pm = new THREE.Mesh(packetGeo, (pk % 2 === 0) ? packetMat : mineralPacketMat);
             microbeScene.add(pm);
             microEcosystem.hyphaPackets.push({
               mesh: pm,
               curve: bCurve,
               t: (pk * 0.5 + b * 0.13) % 1.0,
-              speed: (b % 2 === 0 ? 1 : -1) * (0.072 + pk * 0.012)
+              speed: (pk % 2 === 0 ? 1 : -1) * (0.072 + pk * 0.012)
             });
           }
         }
@@ -5054,6 +5417,70 @@
         }
         microbeScene.add(bokInst);
         microEcosystem.bokehMesh = bokInst;
+
+        // 10D. 6 SPRING-COILING STALKED VORTICELLA PERITRICH CILIATES ON HUMIC AGGREGATES
+        (function buildStalkedVorticellae() {
+          const vortBellGeo = new THREE.LatheGeometry([
+            new THREE.Vector2(0.004, 0.000),
+            new THREE.Vector2(0.018, 0.022),
+            new THREE.Vector2(0.036, 0.062),
+            new THREE.Vector2(0.050, 0.095),
+            new THREE.Vector2(0.056, 0.112),
+            new THREE.Vector2(0.044, 0.115),
+            new THREE.Vector2(0.024, 0.098)
+          ], 16);
+          const vortBellMat = makeDarkfieldPhaseMaterial(0x2d4a4e, 0xd9fbff, 0.30, 1.65, 0.45);
+          const vortStalkMat = makeDarkfieldPhaseMaterial(0x465e52, 0xe8fff4, 0.42, 1.45, 0.38);
+          const vortCiliaGeo = new THREE.TorusGeometry(0.052, 0.0045, 6, 20);
+          vortCiliaGeo.rotateX(Math.PI * 0.5);
+
+          const vortAnchors = [
+            { pos: new THREE.Vector3(-0.88, -0.74, -2.35), dir: new THREE.Vector3( 0.55,  0.76,  0.34).normalize(), len: 0.42 },
+            { pos: new THREE.Vector3(-1.05, -0.66, -2.42), dir: new THREE.Vector3( 0.32,  0.88,  0.35).normalize(), len: 0.36 },
+            { pos: new THREE.Vector3( 1.32, -0.58, -2.52), dir: new THREE.Vector3(-0.52,  0.78,  0.34).normalize(), len: 0.40 },
+            { pos: new THREE.Vector3( 2.15,  0.22, -0.62), dir: new THREE.Vector3(-0.78,  0.54,  0.31).normalize(), len: 0.44 },
+            { pos: new THREE.Vector3(-2.55,  0.56, -0.42), dir: new THREE.Vector3( 0.80,  0.48,  0.35).normalize(), len: 0.42 },
+            { pos: new THREE.Vector3( 1.12,  1.45, -3.05), dir: new THREE.Vector3(-0.45, -0.72,  0.52).normalize(), len: 0.38 }
+          ];
+
+          for (let v = 0; v < vortAnchors.length; v++) {
+            const va = vortAnchors[v];
+            const rootGrp = new THREE.Group();
+            rootGrp.position.copy(va.pos);
+            rootGrp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), va.dir);
+            microbeScene.add(rootGrp);
+
+            const segs = 28;
+            const stalkPos = new Float32Array((segs + 1) * 3);
+            const stalkGeo = new THREE.BufferGeometry();
+            stalkGeo.setAttribute("position", new THREE.BufferAttribute(stalkPos, 3));
+            const stalkLine = new THREE.Line(stalkGeo, new THREE.LineBasicMaterial({ color: 0xcff7ee, transparent: true, opacity: 0.78 }));
+            rootGrp.add(stalkLine);
+
+            const bellGrp = new THREE.Group();
+            bellGrp.position.set(0, va.len, 0);
+            const bellMesh = new THREE.Mesh(vortBellGeo, vortBellMat);
+            const ciliaRing = new THREE.Mesh(vortCiliaGeo, vortStalkMat);
+            ciliaRing.position.y = 0.114;
+            bellGrp.add(bellMesh);
+            bellGrp.add(ciliaRing);
+            rootGrp.add(bellGrp);
+
+            microEcosystem.vorticellae.push({
+              rootGrp: rootGrp,
+              bellGrp: bellGrp,
+              ciliaRing: ciliaRing,
+              stalkGeo: stalkGeo,
+              worldBase: va.pos.clone(),
+              worldDir: va.dir.clone(),
+              maxLen: va.len,
+              coil: 0.0,
+              state: "extended",
+              timer: 4.5 + v * 2.8,
+              phase: v * 1.7
+            });
+          }
+        })();
       }
 
       // Direct Tap Interaction Inside the 3D Underground Soil-Microbe World!
@@ -5119,6 +5546,21 @@
               nem.excite = 1.0;
               hitWorldPt.copy(nem.spinePts[s]);
               break;
+            }
+          }
+        }
+
+        for (let i = 0; i < microEcosystem.vorticellae.length; i++) {
+          const vt = microEcosystem.vorticellae[i];
+          ptTmp.copy(vt.worldBase).addScaledVector(vt.worldDir, vt.maxLen * (1.0 - vt.coil * 0.72));
+          const d = ray.distanceToPoint(ptTmp);
+          if (d < 0.48) {
+            vt.state = "snapping";
+            vt.timer = 0.35;
+            if (d < bestDist) {
+              bestDist = d;
+              bestKind = "ciliate";
+              hitWorldPt.copy(ptTmp);
             }
           }
         }
@@ -5221,9 +5663,81 @@
 
       function updateSoilMicrobeUniverse(nowSec, dt) {
         if (!microEcosystem.built) return;
+        const liveDeepWet = weather.cur.deepSoilWetness !== undefined ? weather.cur.deepSoilWetness : 0.5;
+        const liveBrixExudate = Math.min(1.0, (weather.cur.brixLevel || 0.55) * 0.85 + (weather.cur.nightFactor || 0) * 0.28);
+        const microVigor = 0.62 + 0.48 * liveDeepWet + 0.28 * liveBrixExudate;
+
         microEcosystem.domeUniforms.uTime.value = nowSec;
+        microEcosystem.domeUniforms.uMoisture.value = liveDeepWet;
+        microEcosystem.domeUniforms.uBrixExudate.value = liveBrixExudate;
+        if (microEcosystem.aggUniforms) {
+          microEcosystem.aggUniforms.uGlomalin.value = Math.min(1.0, 0.35 + liveDeepWet * 0.45 + liveBrixExudate * 0.35);
+        }
         microEcosystem.hyphaSurge = Math.max(0, microEcosystem.hyphaSurge - dt * 0.55);
         microEcosystem.chemoStrength = Math.max(0, microEcosystem.chemoStrength - dt * 0.45);
+
+        for (let m = 0; m < microEcosystem.mucilageCaps.length; m++) {
+          const mc = microEcosystem.mucilageCaps[m];
+          const pulse = 1.0 + (0.06 + 0.10 * liveBrixExudate) * Math.sin(nowSec * 1.8 + mc.phase);
+          const swell = (0.84 + 0.34 * liveBrixExudate) * pulse;
+          mc.mesh.scale.set(swell * 1.02, swell * 1.24, swell * 1.02);
+        }
+        for (let e = 0; e < microEcosystem.exudatePulses.length; e++) {
+          const ep = microEcosystem.exudatePulses[e];
+          ep.prog = (ep.prog + dt * ep.speed * (0.55 + 0.95 * liveBrixExudate)) % 1.0;
+          const dist = 0.14 + ep.prog * (0.55 + 0.38 * liveBrixExudate);
+          ep.mesh.position.copy(ep.origin).addScaledVector(ep.dir, dist);
+          ep.mesh.position.y += Math.sin(nowSec * 2.2 + e) * 0.015;
+          const fade = Math.sin(ep.prog * Math.PI) * (0.45 + 0.55 * liveBrixExudate);
+          ep.mesh.scale.setScalar(Math.max(0.001, fade));
+        }
+        for (let a = 0; a < microEcosystem.arbusculeGroups.length; a++) {
+          const ag = microEcosystem.arbusculeGroups[a];
+          const breath = 0.94 + 0.12 * liveBrixExudate + 0.05 * Math.sin(nowSec * 2.4 + a * 1.7);
+          ag.scale.setScalar(breath + microEcosystem.hyphaSurge * 0.14);
+        }
+
+        for (let v = 0; v < microEcosystem.vorticellae.length; v++) {
+          const vt = microEcosystem.vorticellae[v];
+          vt.timer -= dt;
+          if (vt.state === "extended") {
+            vt.coil = Math.max(0.0, vt.coil - dt * 0.45);
+            if (vt.timer <= 0) {
+              vt.state = "snapping";
+              vt.timer = 0.32 + Math.random() * 0.25;
+            }
+          } else if (vt.state === "snapping") {
+            vt.coil = Math.min(1.0, vt.coil + dt * 15.5);
+            if (vt.coil >= 0.99 && vt.timer <= 0) {
+              vt.state = "extending";
+            }
+          } else {
+            vt.coil = Math.max(0.0, vt.coil - dt * 0.42);
+            if (vt.coil <= 0.005) {
+              vt.coil = 0.0;
+              vt.state = "extended";
+              vt.timer = 6.5 + Math.random() * 8.5;
+            }
+          }
+          const spPos = vt.stalkGeo.attributes.position;
+          const curH = vt.maxLen * (1.0 - vt.coil * 0.72);
+          const helixR = vt.coil * 0.032;
+          const turns = 4.5 * Math.PI * 2.0;
+          const swayX = Math.sin(nowSec * 1.5 + vt.phase) * 0.022 * (1.0 - vt.coil);
+          const swayZ = Math.cos(nowSec * 1.3 + vt.phase) * 0.018 * (1.0 - vt.coil);
+          for (let k = 0; k <= 28; k++) {
+            const u = k / 28;
+            const env = Math.sin(u * Math.PI);
+            const hx = Math.cos(u * turns) * helixR * env + swayX * u * u;
+            const hz = Math.sin(u * turns) * helixR * env + swayZ * u * u;
+            spPos.setXYZ(k, hx, u * curH, hz);
+          }
+          spPos.needsUpdate = true;
+          vt.bellGrp.position.set(swayX, curH, swayZ);
+          const bellClosed = 1.0 - vt.coil * 0.28;
+          vt.bellGrp.scale.set(bellClosed, 1.0 - vt.coil * 0.16, bellClosed);
+          vt.ciliaRing.rotation.y = nowSec * (11.0 * (1.0 - vt.coil * 0.8));
+        }
 
         microViewState.yaw += microViewState.velYaw * dt;
         microViewState.pitch = Math.max(-1.45, Math.min(1.45, microViewState.pitch + microViewState.velPitch * dt));
@@ -5247,7 +5761,7 @@
           }
         }
 
-        const rhizoBoost = 1.0 + microEcosystem.hyphaSurge * 1.4;
+        const rhizoBoost = (0.72 + 0.65 * liveBrixExudate) * (1.0 + microEcosystem.hyphaSurge * 1.4);
         for (let i = 0; i < microEcosystem.rhizophagyCells.length; i++) {
           const rc = microEcosystem.rhizophagyCells[i];
           rc.t = (rc.t + dt * rc.speed * rhizoBoost) % 1.0;
@@ -5262,7 +5776,7 @@
           rc.mesh.quaternion.setFromUnitVectors(spirAxisX, tan);
         }
 
-        const surgeMult = 1.0 + microEcosystem.hyphaSurge * 2.8;
+        const surgeMult = (0.68 + 0.68 * microVigor) * (1.0 + microEcosystem.hyphaSurge * 2.8);
         for (let i = 0; i < microEcosystem.hyphaPackets.length; i++) {
           const pk = microEcosystem.hyphaPackets[i];
           pk.t = (pk.t + dt * pk.speed * surgeMult + 1.0) % 1.0;
@@ -5357,10 +5871,14 @@
           td.excite = Math.max(0, td.excite - dt * 0.72);
           const walkMult = 1.0 + td.excite * 3.0;
 
-          td.group.position.x = td.basePos.x + Math.sin(nowSec * 0.22 + tIdx * 2.1) * 0.085;
-          td.group.position.y = td.basePos.y + Math.cos(nowSec * 0.19 + tIdx * 2.1) * 0.040;
+          td.walkPhase = (td.walkPhase !== undefined ? td.walkPhase : tIdx * 2.1) + dt * (0.14 + 0.08 * microVigor) * walkMult;
+          const wp = td.walkPhase;
+          const ox = Math.sin(wp) * 0.19;
+          const oy = Math.cos(wp * 0.85) * 0.095;
+          const oz = Math.sin(wp * 1.7) * 0.065;
+          td.group.position.set(td.basePos.x + ox, td.basePos.y + oy, td.basePos.z + oz);
 
-          td.bodyRig.rotation.y = Math.sin(nowSec * 1.35 * walkMult + tIdx) * (0.075 + td.excite * 0.09);
+          td.bodyRig.rotation.y = Math.cos(wp) * 0.22 + Math.sin(nowSec * 1.35 * walkMult + tIdx) * (0.075 + td.excite * 0.09);
           td.bodyRig.rotation.z = td.excite * 0.22 * Math.sin(nowSec * 8.5 + 0.6) + td.excite * 0.16;
           td.bodyRig.rotation.x = Math.sin(nowSec * 2.7 + tIdx) * 0.045;
 
@@ -5658,7 +6176,7 @@
             "}"
           ].join("\n"),
           fragmentShader: [
-            "uniform sampler2D uMap; uniform float uNight; uniform float uMoonIllum; uniform float uRain; uniform float uDew; uniform float uCloud; uniform float uTime;",
+            "uniform sampler2D uMap; uniform float uNight; uniform float uDawn; uniform float uMoonIllum; uniform float uMoonUp; uniform vec2 uMoonUv; uniform float uRain; uniform float uDew; uniform float uCloud; uniform float uTime;",
             "uniform vec2 uTouchUv; uniform float uTouchAge; uniform float uTouchAmp;",
             "varying vec2 vUv;",
             "void main() {",
@@ -5670,21 +6188,27 @@
             "  }",
             "  vec3 col = texture2D(uMap, clamp(swayUv, 0.002, 0.998)).rgb;",
             "  col = pow(col, vec3(1.14)) * vec3(0.92, 1.02, 0.90);",
-            "  vec3 dawnTint = mix(vec3(1.04, 0.97, 0.90), vec3(1.26, 1.06, 0.80), smoothstep(0.32, 1.0, vUv.y));",
-            "  col *= mix(vec3(1.0), dawnTint, uDew * (1.0 - uRain) * 0.70);",
+            "  float eastGlow = exp(-dot((vUv - vec2(0.70, 0.78)) * vec2(1.15, 1.35), (vUv - vec2(0.70, 0.78)) * vec2(1.15, 1.35)) * 2.4);",
+            "  vec3 dawnTint = mix(vec3(0.86, 0.90, 1.06), vec3(1.48, 1.10, 0.72), smoothstep(0.24, 0.96, vUv.y) * (0.45 + 0.55 * eastGlow));",
+            "  float dawnVis = uDawn * (1.0 - uRain * 0.75) * (1.0 - uCloud * 0.45);",
+            "  col = col * mix(vec3(1.0), dawnTint, dawnVis * 0.88) + vec3(0.26, 0.14, 0.05) * eastGlow * dawnVis;",
             "  float mistDrift = sin(vUv.x * 6.0 + uTime * 0.16) * 0.5 + 0.5;",
             "  vec3 rainMist = vec3(0.16, 0.24, 0.22) * (0.78 + 0.22 * mistDrift);",
             "  col = mix(col, col * vec3(0.74, 0.86, 0.82) + rainMist * 0.26, uRain * 0.52);",
             "  vec3 dayForest = col * 0.78;",
-            "  float gardenPool = exp(-dot((vUv - vec2(0.50, 0.44)) * vec2(1.42, 1.22), (vUv - vec2(0.50, 0.44)) * vec2(1.42, 1.22)) * 2.9);",
-            "  // Real lunar-phase silvery moonbeams filtering through the upper ʻōhiʻa canopy gap!",
-            "  float moonClear = (0.26 + 0.94 * uMoonIllum) * (1.0 - uCloud * 0.45);",
-            "  vec2 moonGap = (vUv - vec2(0.37, 0.84)) * vec2(1.25, 1.65);",
-            "  float moonShaft = exp(-dot(moonGap, moonGap) * 4.2) * moonClear;",
-            "  vec3 moonlitCanopy = col * vec3(0.14, 0.22, 0.31) * (0.55 + 0.85 * moonClear) + vec3(0.055, 0.095, 0.145) * moonShaft + vec3(0.010, 0.020, 0.030) * smoothstep(0.28, 1.0, vUv.y) * moonClear;",
-            "  vec3 warmGardenSpill = col * vec3(0.56, 0.40, 0.23) * gardenPool;",
-            "  vec3 nightForest = moonlitCanopy + warmGardenSpill;",
-            "  vec3 finalCol = mix(dayForest, nightForest, pow(uNight, 0.85));",
+            "  float moonPower = uMoonUp * (0.04 + 0.96 * uMoonIllum) * (1.0 - uCloud * 0.58);",
+            "  vec2 moonGap = (vUv - uMoonUv) * vec2(1.35, 1.85);",
+            "  float skyPocket = exp(-dot(moonGap, moonGap) * 5.2) * smoothstep(0.68, 0.84, vUv.y);",
+            "  float moonShaft = exp(-dot(moonGap, moonGap) * 3.6) * moonPower;",
+            "  vec2 starCell = floor(vUv * vec2(170.0, 260.0));",
+            "  vec2 starF = fract(vUv * vec2(170.0, 260.0)) - 0.5;",
+            "  float starRnd = fract(sin(dot(starCell, vec2(127.1, 311.7))) * 43758.5453);",
+            "  float starTwinkle = 0.65 + 0.35 * sin(uTime * 1.9 + starRnd * 40.0);",
+            "  float starDot = step(0.986, starRnd) * smoothstep(0.24, 0.03, length(starF)) * skyPocket * (1.0 - uCloud * 0.85) * (1.0 - moonPower * 0.55) * starTwinkle;",
+            "  vec3 nightSkyVoid = vec3(0.008, 0.015, 0.028) + vec3(0.026, 0.045, 0.072) * moonPower + vec3(0.55, 0.68, 0.88) * starDot;",
+            "  vec3 starlitDark = col * vec3(0.014, 0.022, 0.034);",
+            "  vec3 moonlitCanopy = mix(starlitDark + col * vec3(0.068, 0.115, 0.175) * moonPower + vec3(0.026, 0.048, 0.080) * moonShaft, nightSkyVoid, skyPocket * 0.84);",
+            "  vec3 finalCol = mix(dayForest, moonlitCanopy, pow(uNight, 0.82));",
             "  finalCol *= smoothstep(0.02, 0.22, vUv.y);",
             "  gl_FragColor = vec4(finalCol, 1.0);",
             "}"
@@ -6342,6 +6866,7 @@
           y += 0.06 * Math.exp(-(dStem * dStem) / 0.28) * sFloor;
           return y;
         }
+        getWorldTopSoilY = getTopSoilSurfaceY;
 
         // 2B. AIRY HAWAIIAN SENSITIVE GRASS (PUA HILAHILA, MIMOSA PUDICA) — CLEAN 13-VERTEX ROUNDED-OBLONG PINNULES, RIGID PULVINULE HINGE FOLD & LIVING PERSONALITY!
         (function buildSensitiveGrassPatches() {
@@ -6929,6 +7454,7 @@
             const pivot = new THREE.Group();
             pivot.position.set(wx, wy, wz);
             scene.add(pivot);
+            const leafMeshes = [];
 
             for (let s = 0; s < 3; s++) {
               const ang = (s / 3) * Math.PI * 2.0 + phaseVal;
@@ -6955,6 +7481,7 @@
                 lm.rotation.x = 0.10;
                 lm.receiveShadow = true;
                 crown.add(lm);
+                leafMeshes.push(lm);
               }
             }
 
@@ -6962,7 +7489,7 @@
             hitBall.position.set(0, 0.036 * scaleVal, 0);
             pivot.add(hitBall);
 
-            const spObj = { pivot: pivot, baseY: wy, hopY: 0, hopVel: 0, angX: 0, angZ: 0, velX: 0, velZ: 0, phase: phaseVal };
+            const spObj = { pivot: pivot, leafMeshes: leafMeshes, sleepFold: 0.0, baseY: wy, hopY: 0, hopVel: 0, angX: 0, angZ: 0, velX: 0, velZ: 0, phase: phaseVal };
             hitBall.userData = { kind: "dirt_sprout", stage: null, sproutObj: spObj };
             interactiveMeshes.push(hitBall);
             dirtTinySprouts.push(spObj);
@@ -7317,6 +7844,34 @@
           );
         }
 
+        // 3D Cutaway Mycorrhizal Hyphal Network
+        const cutawayMycoMat = new THREE.MeshBasicMaterial({
+          color: 0xe6f0df,
+          transparent: true,
+          opacity: 0.16,
+          depthWrite: false
+        });
+        window.__KALO_CUTAWAY_MYCO_MAT = cutawayMycoMat;
+        for (let mh = 0; mh < 26; mh++) {
+          const angM = (mh / 26) * Math.PI * 1.15 - Math.PI * 0.575;
+          const yStart = -0.32 - (mh % 7) * 0.13;
+          const xStart = Math.sin(angM) * (0.18 + (mh % 4) * 0.11);
+          const mPts = [];
+          let mx = xStart, my = yStart;
+          let mDir = angM + (mh % 2 === 0 ? -1.15 : -1.95);
+          for (let ms = 0; ms <= 5; ms++) {
+            const wallZ = getCutawayWallZ(PLANT_X + mx, -0.50 + my);
+            mPts.push(new THREE.Vector3(mx, my, wallZ - PLANT_Z + 0.0028 - ms * 0.0004));
+            mDir += Math.sin(mh * 2.3 + ms * 1.7) * 0.48;
+            mx += Math.cos(mDir) * 0.095;
+            my += Math.sin(mDir) * 0.085;
+          }
+          const mGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mPts), 10, 0.00075, 4, false);
+          const mMesh = new THREE.Mesh(mGeo, cutawayMycoMat);
+          mMesh.raycast = function () {};
+          cormGroup.add(mMesh);
+        }
+
         // 4. BUNDLED CLASPING HĀ STEMS & KALO LEAVES (EACH WITH MATCHED 1:1 CURVED 3D PIKO STENCIL PATCH!)
         const stemMat = new THREE.MeshStandardMaterial({
           map: stemPbr.map, normalMap: stemPbr.normalMap,
@@ -7338,7 +7893,11 @@
             uPikoIris: { value: 0.0 },
             uIrisMaxR: { value: irisMaxR },
             uLeafSize: { value: cfg.leafSize },
-            uCupDepth: { value: cfg.cupDepth || 0.075 }
+            uCupDepth: { value: cfg.cupDepth || 0.075 },
+            uTurgorLift: { value: 0.0 },
+            uBrixVigor: { value: 0.55 },
+            uHoldPos: { value: new THREE.Vector3(0, 0, 0) },
+            uHoldPull: { value: 0.0 }
           };
 
           const leafMat = new THREE.MeshStandardMaterial({
@@ -7368,9 +7927,30 @@
           stencilPatchMesh.renderOrder = 8;
           stencilPatchMesh.raycast = function () {};
 
+          const pearlSharedMat = window.__KALO_PEARL_MAT || (window.__KALO_PEARL_MAT = buildRefractiveWaterDropMaterial());
+          const pikoPearlGeo = window.__KALO_PIKO_PEARL_GEO || (window.__KALO_PIKO_PEARL_GEO = (function () {
+            const g = new THREE.SphereGeometry(1.0, 16, 12);
+            g.scale(1.0, 0.44, 1.05);
+            return g;
+          })());
+          const pikoPearlMesh = new THREE.Mesh(pikoPearlGeo, pearlSharedMat);
+          pikoPearlMesh.visible = false;
+          pikoPearlMesh.raycast = function () {};
+
+          const guttPearlGeo = window.__KALO_GUTT_GEO || (window.__KALO_GUTT_GEO = (function () {
+            const g = new THREE.SphereGeometry(1.0, 12, 10);
+            g.scale(0.82, 1.28, 0.82);
+            return g;
+          })());
+          const guttPearlMesh = new THREE.Mesh(guttPearlGeo, pearlSharedMat);
+          guttPearlMesh.visible = false;
+          guttPearlMesh.raycast = function () {};
+
           const leafPivot = new THREE.Group();
           leafPivot.add(leafMesh);
           leafPivot.add(stencilPatchMesh);
+          leafPivot.add(pikoPearlMesh);
+          leafPivot.add(guttPearlMesh);
           scene.add(leafPivot);
 
           const stem = createDynamicHaStem(16, 28, cfg.rBase, cfg.rTip, stemMat, cfg.stage, cfg.grooveYaw || 0);
@@ -7396,6 +7976,20 @@
             disp: new THREE.Vector3(),
             vel: new THREE.Vector3(),
             wristX: 0, wristZ: 0, wristVelX: 0, wristVelZ: 0,
+
+            holdActive: false,
+            holdLocalPt: new THREE.Vector3(),
+            holdDisp: new THREE.Vector3(),
+            holdWristX: 0,
+            holdWristZ: 0,
+
+            pikoPearlMesh: pikoPearlMesh,
+            pearlMass: 0.35 + (cfg.phase % 0.4),
+            pearlSloshX: 0, pearlSloshZ: 0,
+            pearlVelX: 0, pearlVelZ: 0,
+
+            guttPearlMesh: guttPearlMesh,
+            guttCharge: 0.2 + (cfg.phase % 0.6),
 
             curTipWorld: cfg.restTip.clone(),
             leafPivot: leafPivot,
@@ -7961,11 +8555,7 @@
           : [LAUNCH_ORIGIN + "/api/admin/dashboard"];
         for (let i = 0; i < endpoints.length; i++) {
           try {
-            const resp = await fetch(endpoints[i], {
-              method: "GET",
-              cache: "no-store",
-              headers: { "X-Hub-Pin": hubRoomState.hubPin || "1234" }
-            });
+            const resp = await fetch(endpoints[i], { method: "GET", cache: "no-store", headers: { "X-Hub-Pin": hubRoomState.hubPin || "1234" } });
             if (!resp.ok) continue;
             const data = await resp.json();
             if (!data || !data.ok) continue;
@@ -7998,23 +8588,11 @@
           : [LAUNCH_ORIGIN + "/api/admin/hidden-props"];
         for (let i = 0; i < endpoints.length; i++) {
           try {
-            let r = await fetch(endpoints[i], {
+            const r = await fetch(endpoints[i], {
               method: "POST",
               headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin || "1234" },
               body: payload
             });
-            if (r.status === 401 && i === 0) {
-              const entered = window.prompt("Enter your Launch Hub Creator PIN to sync room toggles:");
-              if (entered && entered.trim()) {
-                hubRoomState.hubPin = entered.trim();
-                persistCachedHubRoomState();
-                r = await fetch(endpoints[i], {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin },
-                  body: payload
-                });
-              }
-            }
             if (r.ok) return true;
           } catch (_e) {}
         }
@@ -8029,12 +8607,12 @@
           config: {
             url: appCfg.url,
             paused: Boolean(appCfg.paused),
-            purchasesPaused: Boolean(appCfg.purchasesPaused),
-            allComicsPaused: Boolean(appCfg.allComicsPaused),
-            pausedArtStyles: Array.isArray(appCfg.pausedArtStyles) ? appCfg.pausedArtStyles : [],
             crossLinks: appCfg.crossLinks !== false,
             specialOn: Boolean(appCfg.specialOn),
             bannerText: String(appCfg.bannerText || ""),
+            purchasesPaused: Boolean(appCfg.purchasesPaused),
+            allComicsPaused: Boolean(appCfg.allComicsPaused),
+            pausedArtStyles: Array.isArray(appCfg.pausedArtStyles) ? appCfg.pausedArtStyles : [],
             cacheEpoch: Number(appCfg.cacheEpoch) || 1,
             hiddenProps: Array.isArray(appCfg.hiddenProps) ? appCfg.hiddenProps : []
           }
@@ -8044,23 +8622,11 @@
           : [LAUNCH_ORIGIN + "/api/admin/config"];
         for (let i = 0; i < endpoints.length; i++) {
           try {
-            let r = await fetch(endpoints[i], {
+            const r = await fetch(endpoints[i], {
               method: "POST",
               headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin || "1234" },
               body: payload
             });
-            if (r.status === 401 && i === 0) {
-              const entered = window.prompt("Enter your Launch Hub Creator PIN to sync room toggles:");
-              if (entered && entered.trim()) {
-                hubRoomState.hubPin = entered.trim();
-                persistCachedHubRoomState();
-                r = await fetch(endpoints[i], {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin },
-                  body: payload
-                });
-              }
-            }
             if (r.ok) return true;
           } catch (_e) {}
         }
@@ -8946,8 +9512,9 @@
           const rz = Math.max(-1.6, Math.min(1.25, worldZ + (Math.random() - 0.5) * 0.45));
           setTimeout(function () {
             if (portalState.phase === "idle") {
-              spawnMudSplashRing(rx, 0.03, rz);
-              Sound.waterDropPlip(Math.max(0.55, weather.cur.soilWetness), 0.048);
+              const sy = getWorldTopSoilY(rx, rz);
+              spawnMudSplashRing(rx, sy, rz);
+              Sound.waterDropPlip(Math.max(0.55, weather.cur.soilWetness, weather.cur.puddleLevel || 0), 0.048);
             }
           }, 90 + k * 85);
         }
@@ -8962,19 +9529,39 @@
         if (ud.kind === "leaf" && ud.organ) {
           const org = ud.organ;
           const localPt = org.leafMesh.worldToLocal(hit.point.clone());
-          org.wristVelX += (vyPx * 0.011 + (isInitialTap ? 0.52 : 0.08) * (localPt.z >= 0 ? 1 : -0.6));
-          org.wristVelZ -= (vxPx * 0.011 + (isInitialTap ? localPt.x * 0.45 : 0));
-          org.vel.x += vxPx * 0.0062;
-          org.vel.y -= Math.abs(vyPx) * 0.003 + (isInitialTap ? 0.20 : 0.02);
-          org.vel.z += (isInitialTap ? -0.12 : 0);
+          const normLx = Math.max(-1.0, Math.min(1.0, localPt.x / Math.max(0.35, org.leafSize * 0.48)));
+          const normLz = Math.max(-1.0, Math.min(1.0, localPt.z / Math.max(0.35, org.leafSize * 0.52)));
+
+          org.holdActive = true;
+          org.holdLocalPt.copy(localPt);
+          if (isInitialTap) {
+            org.holdDisp.set(0, -0.045 * org.leafSize, 0);
+            org.holdWristX = normLz * 0.14;
+            org.holdWristZ = -normLx * 0.16;
+          } else {
+            org.holdDisp.x = Math.max(-0.28, Math.min(0.28, org.holdDisp.x + vxPx * 0.0018));
+            org.holdDisp.y = Math.max(-0.34, Math.min(0.14, org.holdDisp.y - vyPx * 0.0022));
+            org.holdWristX = Math.max(-0.38, Math.min(0.42, org.holdWristX + vyPx * 0.0028 + Math.abs(vyPx) * normLz * 0.0012));
+            org.holdWristZ = Math.max(-0.40, Math.min(0.40, org.holdWristZ - vxPx * 0.0026 - Math.abs(vyPx) * normLx * 0.0016));
+          }
+
+          org.wristVelX += (vyPx * 0.0085 + (isInitialTap ? 0.44 : 0.05) * (normLz >= 0 ? (0.45 + normLz * 0.75) : (-0.35 + normLz * 0.5)));
+          org.wristVelZ -= (vxPx * 0.0085 + (isInitialTap ? normLx * 0.52 : 0));
+          org.vel.x += vxPx * 0.0052;
+          org.vel.y -= Math.abs(vyPx) * 0.0024 + (isInitialTap ? 0.16 : 0.015);
+          org.vel.z += (isInitialTap ? -0.09 : 0);
+
+          org.pearlVelX += vxPx * 0.012 - normLx * (isInitialTap ? 0.35 : 0.06);
+          org.pearlVelZ += vyPx * 0.012 + normLz * (isInitialTap ? 0.38 : 0.06);
 
           org.uniforms.uTouchPos.value.copy(localPt);
           org.uniforms.uTouchAge.value = 0.0;
           org.uniforms.uTouchAmp.value = isInitialTap ? 0.08 : Math.min(0.065, 0.02 + speedMag * 0.048);
 
+          const turgorPitch = org.baseHz * (0.92 + 0.15 * (weather.cur.turgorLevel || 0.6));
           dislodgeDewOnOrgan(org, isInitialTap ? 4 : 2);
-          if (isInitialTap) Sound.leafThrum(org.baseHz, 0.22 + forceMag * 0.4);
-          else Sound.setLeafRub(Math.min(1, speedMag * 0.9), org.baseHz / 155);
+          if (isInitialTap) Sound.leafThrum(turgorPitch, 0.22 + forceMag * 0.4);
+          else Sound.setLeafRub(Math.min(1, speedMag * 0.9), turgorPitch / 155);
         } else if (ud.kind === "stem" && ud.organ) {
           const org = ud.organ;
           org.vel.x += vxPx * 0.009 + (isInitialTap ? 0.20 : 0);
@@ -9000,13 +9587,18 @@
           spawnSoilParticles(hit.point, weather.cur.soilWetness, isInitialTap ? 2 : 1);
           Sound.cormOrRootTouch(true, 0.15 + forceMag * 0.4);
         } else if (ud.kind === "soil_unified") {
+          const effWet = Math.max(weather.cur.soilWetness, (hit.point && hit.point.y < -0.15) ? (weather.cur.deepSoilWetness || 0.45) : 0);
           if (hit.point) {
             const tx = Math.max(0, Math.min(1, (hit.point.x + 4.8) / 9.6));
             const ty = Math.max(0, Math.min(1, (hit.point.y + 2.95 + Math.max(0, 1.40 - hit.point.z)) / 6.8));
-            stampSoilTouch(tx, ty, 9, 0.44, weather.cur.soilWetness * 0.38);
+            const dryScuff = Math.max(0, 1.0 - effWet * 1.8) * 0.58;
+            stampSoilTouch(tx, ty, effWet > 0.55 ? 11 : 8, 0.32 + effWet * 0.28, effWet * 0.62, dryScuff);
+            if ((weather.cur.puddleLevel || 0) > 0.35 && hit.point.y > -0.05 && hit.point.z < 1.15 && isInitialTap) {
+              spawnMudSplashRing(hit.point.x, getWorldTopSoilY(hit.point.x, hit.point.z), hit.point.z);
+            }
           }
-          spawnSoilParticles(hit.point, weather.cur.soilWetness, isInitialTap ? 5 : 2);
-          Sound.soilTouch(weather.cur.soilWetness, 0.16 + forceMag * 0.55);
+          spawnSoilParticles(hit.point, effWet, isInitialTap ? (effWet < 0.22 ? 8 : 5) : 2);
+          Sound.soilTouch(effWet, 0.16 + forceMag * 0.55);
         } else if (ud.kind === "awapuhi" && ud.awapuhiObj) {
           const aw = ud.awapuhiObj;
           aw.velZ -= (vxPx * 0.015 + (isInitialTap ? 0.38 : 0.05));
@@ -9224,6 +9816,17 @@
           }
           return;
         }
+        if (activeDragHit && activeDragHit.object && activeDragHit.object.userData && activeDragHit.object.userData.kind === "leaf" && activeDragHit.object.userData.organ && activeDragHit.object.userData.organ.holdActive) {
+          const heldOrg = activeDragHit.object.userData.organ;
+          heldOrg.holdDisp.x = Math.max(-0.30, Math.min(0.30, heldOrg.holdDisp.x + dx * 0.0018));
+          heldOrg.holdDisp.y = Math.max(-0.36, Math.min(0.15, heldOrg.holdDisp.y - dy * 0.0022));
+          heldOrg.holdWristX = Math.max(-0.40, Math.min(0.44, heldOrg.holdWristX + dy * 0.0028));
+          heldOrg.holdWristZ = Math.max(-0.42, Math.min(0.42, heldOrg.holdWristZ - dx * 0.0026));
+          heldOrg.pearlVelX += dx * 0.011;
+          heldOrg.pearlVelZ += dy * 0.011;
+          Sound.setLeafRub(Math.min(1, Math.hypot(dx, dy) / 38), heldOrg.baseHz / 155);
+          return;
+        }
         const hit = pickScene(e.clientX, e.clientY);
         if (hit) {
           activeDragHit = hit;
@@ -9255,6 +9858,19 @@
         if (wasPrimary && portalState.phase === "idle") {
           if (activeDragHit && activeDragHit.object && activeDragHit.object.userData.kind === "stem" && draggedFar) {
             Sound.stemCreak(0.22, true);
+          }
+          for (let oi = 0; oi < plantOrgans.length; oi++) {
+            const po = plantOrgans[oi];
+            if (po.holdActive) {
+              const snapMag = Math.hypot(po.holdDisp.x, po.holdDisp.y) + Math.hypot(po.holdWristX, po.holdWristZ) * 0.5;
+              po.holdActive = false;
+              if (snapMag > 0.08 && draggedFar) {
+                const tPitch = po.baseHz * (0.92 + 0.15 * (weather.cur.turgorLevel || 0.6));
+                Sound.leafThrum(tPitch * 0.92, Math.min(0.42, 0.12 + snapMag * 0.55));
+                dislodgeDewOnOrgan(po, 2);
+              }
+              Sound.setLeafRub(0, 1.0);
+            }
           }
           const now = performance.now();
           if (!draggedFar && now - downTime < 360) {
@@ -9448,13 +10064,27 @@
 
         // 1. Weather interpolation
         const tgt = getTargetWeatherState();
+        const curNowDate = new Date();
+        if (weather.mode === 0 && (!weather._nextAstroTick || nowSec >= weather._nextAstroTick)) {
+          weather._nextAstroTick = nowSec + 1.0;
+          Object.assign(weather.live, evaluateLiveDiurnalAndBrixPhysiology(curNowDate));
+        }
+
         const wLerp = Math.min(1, dt * 1.8);
         weather.cur.windMph += (tgt.windMph - weather.cur.windMph) * wLerp;
         weather.cur.gustMph += (tgt.gustMph - weather.cur.gustMph) * wLerp;
         weather.cur.windDirRad += (tgt.windDirRad - weather.cur.windDirRad) * wLerp;
         weather.cur.rainIntensity += (tgt.rainIntensity - weather.cur.rainIntensity) * wLerp;
         weather.cur.soilWetness += (tgt.soilWetness - weather.cur.soilWetness) * Math.min(1, dt * 1.2);
+        weather.cur.deepSoilWetness += ((tgt.deepSoilWetness !== undefined ? tgt.deepSoilWetness : 0.48) - weather.cur.deepSoilWetness) * Math.min(1, dt * 0.8);
+        const puddleRate = (tgt.puddleLevel > weather.cur.puddleLevel) ? 1.1 : (weather.mode === 0 ? 0.06 : 1.4);
+        weather.cur.puddleLevel += ((tgt.puddleLevel !== undefined ? tgt.puddleLevel : 0.0) - weather.cur.puddleLevel) * Math.min(1, dt * puddleRate);
+        weather.cur.mossLushness += ((tgt.mossLushness !== undefined ? tgt.mossLushness : 0.5) - weather.cur.mossLushness) * Math.min(1, dt * 1.0);
         weather.cur.dewFactor += (tgt.dewFactor - weather.cur.dewFactor) * wLerp;
+        weather.cur.dawnFactor += ((tgt.dawnFactor !== undefined ? tgt.dawnFactor : 0.0) - weather.cur.dawnFactor) * wLerp;
+        weather.cur.brixLevel += ((tgt.brixLevel !== undefined ? tgt.brixLevel : 0.55) - weather.cur.brixLevel) * wLerp;
+        weather.cur.turgorLevel += ((tgt.turgorLevel !== undefined ? tgt.turgorLevel : 0.60) - weather.cur.turgorLevel) * wLerp;
+        weather.cur.guttationFactor += ((tgt.guttationFactor !== undefined ? tgt.guttationFactor : 0.0) - weather.cur.guttationFactor) * wLerp;
         weather.cur.nightFactor += (tgt.nightFactor - weather.cur.nightFactor) * wLerp;
         weather.cur.cloudCover += (tgt.cloudCover - weather.cur.cloudCover) * wLerp;
         weather.cur.sunAzimuth += (tgt.sunAzimuth - weather.cur.sunAzimuth) * wLerp;
@@ -9468,10 +10098,6 @@
         const windVecX = Math.cos(W.windDirRad) * windForce;
         const windVecZ = Math.sin(W.windDirRad) * windForce * 0.55;
 
-        const curNowDate = new Date();
-        const curLunar = computeAstronomicalLunarState(curNowDate);
-        weather.moonCycle = curLunar.cycle;
-        weather.moonIllum = curLunar.illumination;
         const nightArc01 = computeNocturnalArc01(curNowDate, weather.sunriseMs, weather.sunsetMs, weather.mode, nowSec);
         Sound.updateAmbient(dt, W, gustWave, inMicroWorld, nightArc01);
 
@@ -9484,66 +10110,114 @@
           return;
         }
 
-        const activeEnv = W.nightFactor > 0.65 ? envNightTex : (W.rainIntensity > 0.35 ? envRainTex : envDayTex);
+        const dawnClear = W.dawnFactor * (1.0 - W.rainIntensity * 0.85) * (1.0 - W.cloudCover * 0.55);
+        const activeEnv = W.nightFactor > 0.65
+          ? envNightTex
+          : (W.rainIntensity > 0.35 ? envRainTex : (dawnClear > 0.38 ? envDawnTex : envDayTex));
         scene.environment = activeEnv;
         portalScene.environment = activeEnv;
 
         const dayVis = 1.0 - W.nightFactor;
-        const lowSunDawn = Math.max(0, 1.0 - Math.max(0, W.sunElevation) / 0.48) * dayVis;
-        colActiveSun.copy(colDaySun).lerp(colDawnSun, Math.max(lowSunDawn, W.dewFactor * 0.55)).lerp(colRainSun, W.rainIntensity * 0.72);
+        colActiveSun.copy(colDaySun).lerp(new THREE.Color(0xff9238), Math.min(1.0, W.dawnFactor * 1.25)).lerp(colRainSun, W.rainIntensity * 0.72);
         sunLight.color.copy(colActiveSun);
-        sunLight.intensity = Math.max(0, dayVis * (1.58 - W.cloudCover * 0.62 - W.rainIntensity * 0.45));
-        const elAngle = Math.max(0.14, W.sunElevation);
+        sunLight.intensity = Math.max(0, dayVis * (1.58 + dawnClear * 0.42 - W.cloudCover * 0.62 - W.rainIntensity * 0.45));
+        const elAngle = Math.max(0.09, W.sunElevation);
         sunLight.position.set(
-          Math.sin(W.sunAzimuth) * Math.cos(elAngle) * 8.5,
-          Math.sin(elAngle) * 8.8 + 1.2,
-          Math.cos(W.sunAzimuth) * Math.cos(elAngle) * 6.2 + 1.6
+          Math.sin(W.sunAzimuth) * Math.cos(elAngle) * 8.8,
+          Math.sin(elAngle) * 8.6 + (0.42 + (1.0 - W.dawnFactor) * 0.78),
+          Math.cos(W.sunAzimuth) * Math.cos(elAngle) * 5.8 + 1.4
         );
-        soilSharedUniforms.uSunDir.value.copy(W.nightFactor > 0.65 ? nightKeySpot.position : sunLight.position).normalize();
 
-        hemiLight.color.copy(colSkyDay).lerp(colSkyRain, W.rainIntensity * 0.75).lerp(colSkyNight, W.nightFactor);
-        hemiLight.groundColor.copy(colGroundDay).lerp(colGroundNight, W.nightFactor * 0.90);
-        hemiLight.intensity = 0.78 * dayVis * (1.0 - W.rainIntensity * 0.18) + 0.16 * W.nightFactor;
+        const effMoonIllum = weather.mode === 4 ? 0.72 : weather.moonIllum;
+        const effMoonEl = weather.mode === 4 ? (0.38 + Math.sin(nightArc01 * Math.PI) * 0.62) : weather.moonElRad;
+        const effMoonAz = weather.mode === 4 ? (0.72 - nightArc01 * 1.44) : weather.moonSceneAz;
+        const effLimbAng = weather.mode === 4 ? 1.15 : weather.moonLimbAngle;
+        const moonAbove = Math.max(0.0, Math.min(1.0, (effMoonEl + 0.06) / 0.28));
+        const moonCloudAtten = 1.0 - W.cloudCover * 0.58 - W.rainIntensity * 0.32;
+        const moonLightPower = moonAbove * (0.04 + 0.96 * effMoonIllum) * Math.max(0.08, moonCloudAtten);
 
-        const nightPow = Math.pow(W.nightFactor, 1.12);
-        const effMoonIllum = weather.mode === 4 ? 0.82 : weather.moonIllum;
-        const moonCloudAtten = 1.0 - W.cloudCover * 0.48;
-        nightKeySpot.intensity = nightPow * 3.05;
-        nightLowGardenLight.intensity = nightPow * 2.35;
-        nightForestMoonLight.intensity = nightPow * (0.16 + 0.64 * effMoonIllum) * moonCloudAtten;
-        nightForestMoonLight.color.setRGB(
-          0.38 + 0.24 * effMoonIllum,
-          0.54 + 0.26 * effMoonIllum,
-          0.70 + 0.26 * effMoonIllum
-        );
-        cutawayRootSpot.intensity = dayVis * 0.55 + nightPow * 1.72;
-        nightHazeMat.uniforms.uGlow.value = nightPow * (0.09 + W.rainIntensity * 0.06 + W.dewFactor * 0.04) * (1.0 - organOpenP);
+        // Frame Moon cleanly in the upper canopy sky opening between the ohia trunks and WELL above hero_lau (adaptive to portrait/landscape camera height):
+        const camDistToMoonZ = Math.max(11.0, camera.position.z - (-5.45));
+        const minCanopyClearY = 0.94 + (3.62 - 0.94) * (camDistToMoonZ / Math.max(6.0, camera.position.z - 1.34));
+        const moonSkyX = Math.max(-1.18, Math.min(1.18, Math.sin(effMoonAz) * 1.12));
+        const moonSkyY = minCanopyClearY + 0.20 + Math.min(0.56, Math.max(0.0, Math.sin(Math.max(0, effMoonEl))) * 0.64);
+        celestialMoonGroup.position.set(moonSkyX, moonSkyY, -5.45);
+        celestialMoonGroup.lookAt(camera.position);
+        const moonVis = Math.max(0.0, Math.min(1.0, moonAbove * (W.nightFactor * 0.96 + W.dawnFactor * 0.35) * (1.0 - W.rainIntensity * 0.85) * (1.0 - organOpenP)));
+        celestialMoonGroup.visible = moonVis > 0.01;
+        if (celestialMoonGroup.visible) {
+          const phasePsi = Math.acos(Math.max(-1, Math.min(1, 1.0 - 2.0 * effMoonIllum)));
+          const sZ = -Math.cos(phasePsi);
+          const sPerp = Math.sin(phasePsi);
+          moonUniforms.uSunDirLocal.value.set(Math.sin(effLimbAng) * sPerp, Math.cos(effLimbAng) * sPerp, sZ).normalize();
+          moonUniforms.uOpacity.value = moonVis;
+          moonUniforms.uCloud.value = W.cloudCover;
+          moonUniforms.uIllum.value = effMoonIllum;
+        }
 
+        const dawnRayAlpha = dawnClear * dayVis * (0.175 + W.dewFactor * 0.115) * (1.0 - organOpenP * 0.92);
+        dawnSunbeamGroup.visible = dawnRayAlpha > 0.003;
+        dawnBeamUniforms.uStrength.value = dawnRayAlpha;
+        dawnBeamUniforms.uTime.value = nowSec;
+
+        const nightPow = Math.pow(W.nightFactor, 1.06);
+        nightKeySpot.intensity = 0.0;
+        nightLowGardenLight.intensity = 0.0;
+        nightHazeMat.uniforms.uGlow.value = 0.0;
+
+        // Truly dark night (deep obsidian shadows when moon is low/new; crisp cool silver-blue rim light as moon rises):
+        nightForestMoonLight.position.set(moonSkyX * 2.2, Math.max(5.2, moonSkyY * 1.25), 2.9);
+        nightForestMoonLight.intensity = nightPow * (0.105 + 0.82 * moonLightPower);
+        nightForestMoonLight.color.setRGB(0.46, 0.65, 0.88);
+
+        const colDawnSkyFill = new THREE.Color(0x88a4d8);
+        hemiLight.color.copy(colSkyDay).lerp(colDawnSkyFill, W.dawnFactor * 0.72).lerp(colSkyRain, W.rainIntensity * 0.75).lerp(new THREE.Color(0x102236), W.nightFactor);
+        hemiLight.groundColor.copy(colGroundDay).lerp(new THREE.Color(0x030508), W.nightFactor * 0.96);
+        hemiLight.intensity = 0.78 * dayVis * (1.0 - W.rainIntensity * 0.18) + (0.072 + 0.16 * moonLightPower) * W.nightFactor;
+
+        cutawayRootSpot.color.setHex(W.nightFactor > 0.5 ? 0x6486a8 : 0xffcfa0);
+        cutawayRootSpot.intensity = dayVis * 0.52 + nightPow * (0.085 + 0.17 * moonLightPower);
+        soilSharedUniforms.uSunDir.value.copy(W.nightFactor > 0.65 ? nightForestMoonLight.position : sunLight.position).normalize();
+
+        const moonUvX = Math.max(0.24, Math.min(0.76, 0.5 + moonSkyX * 0.105));
+        const moonUvY = Math.max(0.74, Math.min(0.93, 0.76 + (moonSkyY - minCanopyClearY) * 0.095));
         rainforestBackdropUniforms.uNight.value = W.nightFactor;
+        rainforestBackdropUniforms.uDawn.value = W.dawnFactor;
         rainforestBackdropUniforms.uMoonIllum.value = effMoonIllum;
+        rainforestBackdropUniforms.uMoonUp.value = moonAbove;
+        rainforestBackdropUniforms.uMoonUv.value.set(moonUvX, moonUvY);
         rainforestBackdropUniforms.uRain.value = W.rainIntensity;
         rainforestBackdropUniforms.uDew.value = W.dewFactor;
         rainforestBackdropUniforms.uCloud.value = W.cloudCover;
         rainforestBackdropUniforms.uTime.value = nowSec;
         rainforestBackdropUniforms.uTouchAge.value += dt;
 
-        // Animate Drifting 3D Cloud-Forest Mist Veils (thickens in dawn dew, rain squalls & cool mountain nights!)
-        const mistWeatherBoost = 0.55 + W.dewFactor * 0.65 + W.rainIntensity * 0.75 + W.nightFactor * 0.48;
+        const mistWeatherBoost = 0.42 + W.dawnFactor * 0.85 + W.dewFactor * 0.55 + W.rainIntensity * 0.72 + W.nightFactor * (0.12 + 0.30 * moonLightPower);
         for (let m = 0; m < rainforestMistVeils.length; m++) {
           const mv = rainforestMistVeils[m];
           mv.driftVal += dt * (mv.speed + windVecX * 0.032);
           mv.uniforms.uTime.value = nowSec;
           mv.uniforms.uDrift.value = mv.driftVal;
           mv.uniforms.uNight.value = W.nightFactor;
-          mv.uniforms.uMoonIllum.value = effMoonIllum;
+          mv.uniforms.uMoonIllum.value = moonLightPower;
           mv.uniforms.uOpacity.value = mv.baseOp * mistWeatherBoost * (1.0 - organOpenP * 0.85);
           mv.mesh.position.y = mv.baseY + Math.sin(nowSec * 0.24 + m * 1.7) * 0.09;
         }
 
         soilSharedUniforms.uWetness.value = W.soilWetness;
+        soilSharedUniforms.uDeepWetness.value = W.deepSoilWetness;
+        soilSharedUniforms.uPuddleLevel.value = W.puddleLevel;
+        soilSharedUniforms.uMossLush.value = W.mossLushness;
+        soilSharedUniforms.uMoonLight.value = moonLightPower;
+        soilSharedUniforms.uDawn.value = W.dawnFactor;
         soilSharedUniforms.uRain.value = W.rainIntensity;
         soilSharedUniforms.uNight.value = W.nightFactor;
         soilSharedUniforms.uTime.value = nowSec;
+
+        if (window.__KALO_CUTAWAY_MYCO_MAT) {
+          const mycoHealth = 0.07 + 0.16 * W.deepSoilWetness * (0.55 + 0.45 * W.brixLevel);
+          window.__KALO_CUTAWAY_MYCO_MAT.opacity = mycoHealth * (1.0 - W.nightFactor * 0.42);
+        }
         soilSharedUniforms.uCormCrack.value = activeStage === "makua" ? organOpenP : 0.0;
         soilSharedUniforms.uSoilPoreOpen.value = activeStage === "dirt" ? organOpenP : 0.0;
 
@@ -9576,8 +10250,8 @@
         }
 
         // 3. Lush Touchable 3D Hawaiian Rainforest
-        const leafWetness = Math.max(W.dewFactor * 0.72, W.rainIntensity);
-        const translucencyAmt = dayVis * (0.24 + lowSunDawn * 0.26) * (1.0 - W.rainIntensity * 0.42) + nightPow * 0.30;
+        const leafWetness = Math.max(W.dewFactor * 0.74, W.rainIntensity);
+        const translucencyAmt = dayVis * (0.20 + dawnClear * 0.56 + W.brixLevel * 0.12) * (1.0 - W.rainIntensity * 0.42) + nightPow * moonLightPower * 0.08;
 
         for (let i = 0; i < rainforestFerns.length; i++) {
           const fn = rainforestFerns[i];
@@ -9648,9 +10322,10 @@
           nd.life -= dt;
           nd.vel.y -= 8.2 * dt;
           nd.mesh.position.addScaledVector(nd.vel, dt);
-          if (nd.mesh.position.y <= 0.04 || nd.life <= 0) {
-            if (nd.mesh.position.y <= 0.05 && portalState.phase === "idle") {
-              spawnMudSplashRing(nd.mesh.position.x, 0.03, Math.min(1.32, nd.mesh.position.z));
+          const nectarGroundY = getWorldTopSoilY(nd.mesh.position.x, nd.mesh.position.z);
+          if (nd.mesh.position.y <= nectarGroundY + 0.012 || nd.life <= 0) {
+            if (nd.mesh.position.y <= nectarGroundY + 0.025 && portalState.phase === "idle") {
+              spawnMudSplashRing(nd.mesh.position.x, nectarGroundY, Math.min(1.32, nd.mesh.position.z));
               Sound.waterDropPlip(Math.max(0.65, W.soilWetness), 0.038);
             }
             scene.remove(nd.mesh);
@@ -9667,7 +10342,8 @@
             if (mf.pinnaDelays[p] > 0) {
               mf.pinnaDelays[p] = Math.max(0.0, mf.pinnaDelays[p] - dt);
             } else {
-              const tgt = mf.pinnaTargets[p];
+              const nightDrowse = W.nightFactor * (mimosaZoomState.active ? 0.24 : 0.42);
+              const tgt = Math.max(nightDrowse, mf.pinnaTargets[p]);
               const cur = mf.pinnaFolds[p];
               if (tgt > cur + 0.0005) {
                 // Smooth, steady domino-wave propagation (sprinters snap in ~0.26s; sleepy fronds ripple leaf-by-leaf over ~1.85s!)
@@ -9718,6 +10394,13 @@
           sp.angZ = Math.max(-1.05, Math.min(1.05, sp.angZ + sp.velZ * dt));
           sp.hopVel = (sp.hopVel || 0) + ((-sp.hopY) * 64.0 - (sp.hopVel || 0) * 5.2) * dt;
           sp.hopY = Math.max(-0.004, Math.min(0.022, (sp.hopY || 0) + sp.hopVel * dt));
+          const targetSleep = W.nightFactor * 1.12;
+          sp.sleepFold = (sp.sleepFold || 0) + (targetSleep - (sp.sleepFold || 0)) * Math.min(1, dt * 1.6);
+          if (sp.leafMeshes) {
+            for (let lmIdx = 0; lmIdx < sp.leafMeshes.length; lmIdx++) {
+              sp.leafMeshes[lmIdx].rotation.x = 0.10 - sp.sleepFold;
+            }
+          }
           sp.pivot.position.y = sp.baseY + sp.hopY;
           sp.pivot.rotation.x = sp.angX;
           sp.pivot.rotation.z = sp.angZ;
@@ -9747,16 +10430,28 @@
           const org = plantOrgans[i];
           const isEnteredLeaf = portalState.activeOrgan === org;
 
-          if (portalState.phase === "idle" && W.rainIntensity > 0.12 && Math.random() < W.rainIntensity * dt * 5.0 * (org.leafSize * 0.55)) {
+          const minsSinceStorm = weather.lastRainStopMs > 0 ? ((Date.now() - weather.lastRainStopMs) / 60000.0) : 999.0;
+          const postStormAfterglow = (W.rainIntensity < 0.10 && minsSinceStorm >= 0 && minsSinceStorm < 42.0)
+            ? Math.max(0.0, 1.0 - minsSinceStorm / 42.0) * 0.14
+            : 0.0;
+          const dripRate = W.rainIntensity * 5.0 + postStormAfterglow;
+          if (portalState.phase === "idle" && dripRate > 0.015 && Math.random() < dripRate * dt * (org.leafSize * 0.55)) {
+            const impactForce = W.rainIntensity > 0.12 ? W.rainIntensity : 0.62;
             const rx = (Math.random() - 0.5) * 0.40 * org.leafSize;
             const rz = (Math.random() - 0.35) * 0.52 * org.leafSize;
-            org.wristVelX += (0.14 + Math.random() * 0.20) * W.rainIntensity;
-            org.wristVelZ += (Math.random() - 0.5) * 0.16 * W.rainIntensity;
-            org.vel.y -= 0.055 * W.rainIntensity;
+            org.wristVelX += (0.16 + Math.random() * 0.22) * impactForce;
+            org.wristVelZ += (Math.random() - 0.5) * 0.16 * impactForce;
+            org.vel.y -= 0.062 * impactForce;
+            org.pearlMass = Math.min(1.0, org.pearlMass + 0.18 * impactForce);
+            org.pearlVelX += (Math.random() - 0.5) * 0.25;
+            org.pearlVelZ += 0.18 * impactForce;
             org.uniforms.uTouchPos.value.set(rx, 0, rz);
             org.uniforms.uTouchAge.value = 0.0;
-            org.uniforms.uTouchAmp.value = 0.026 * W.rainIntensity;
+            org.uniforms.uTouchAmp.value = 0.032 * impactForce;
             dislodgeDewOnOrgan(org, 1);
+            if (postStormAfterglow > 0.01) {
+              Sound.leafThrum(org.baseHz * 1.05, 0.075);
+            }
           }
 
           const calm = isEnteredLeaf ? (1.0 - organOpenP * 0.94) : (1.0 - organOpenP * 0.55);
@@ -9764,6 +10459,14 @@
           const breathSwayZ = Math.cos(nowSec * 0.68 + org.phase * 1.3) * 0.015 * calm;
           const windScale = 0.12 * org.leafSize * calm;
           const oscWind = 0.72 + 0.28 * Math.sin(nowSec * (1.8 + i * 0.22) + org.phase);
+
+          const turgorDelta = (W.turgorLevel - 0.56);
+          const liveStiff = org.stiffness * (0.86 + 0.30 * W.turgorLevel);
+          if (!org.holdActive) {
+            org.holdDisp.multiplyScalar(Math.pow(0.002, dt));
+            org.holdWristX *= Math.pow(0.002, dt);
+            org.holdWristZ *= Math.pow(0.002, dt);
+          }
 
           const mClearK = mimosaZoomState.blend;
           let canopyPartX = 0.0, canopyPartY = 0.0, canopyPartZ = 0.0;
@@ -9781,22 +10484,23 @@
               canopyPartZ =  0.12 * mClearK;
             }
           }
-          const targetDispX = breathSwayX + windVecX * windScale * oscWind + canopyPartX;
-          const targetDispY = (-Math.abs(windForce) * 0.040 * org.leafSize - W.rainIntensity * 0.068 * org.leafSize) * calm + canopyPartY;
+          const turgorLiftY = turgorDelta * 0.11 * org.leafSize * calm;
+          const targetDispX = breathSwayX + windVecX * windScale * oscWind + canopyPartX + org.holdDisp.x;
+          const targetDispY = (-Math.abs(windForce) * 0.040 * org.leafSize - W.rainIntensity * 0.068 * org.leafSize) * calm + canopyPartY + turgorLiftY + org.holdDisp.y;
           const targetDispZ = breathSwayZ + windVecZ * windScale * oscWind + canopyPartZ;
 
-          org.vel.x += ((targetDispX - org.disp.x) * org.stiffness - org.vel.x * org.damping) * dt;
-          org.vel.y += ((targetDispY - org.disp.y) * org.stiffness - org.vel.y * org.damping) * dt;
-          org.vel.z += ((targetDispZ - org.disp.z) * org.stiffness - org.vel.z * org.damping) * dt;
+          org.vel.x += ((targetDispX - org.disp.x) * liveStiff - org.vel.x * org.damping) * dt;
+          org.vel.y += ((targetDispY - org.disp.y) * liveStiff - org.vel.y * org.damping) * dt;
+          org.vel.z += ((targetDispZ - org.disp.z) * liveStiff - org.vel.z * org.damping) * dt;
           org.disp.addScaledVector(org.vel, dt);
 
           const targetWristX =
-            (Math.sin(nowSec * 1.55 + org.phase) * (0.015 + windForce * 0.05) + W.rainIntensity * 0.08) * calm;
+            (Math.sin(nowSec * 1.55 + org.phase) * (0.015 + windForce * 0.05) + W.rainIntensity * 0.08 - turgorDelta * 0.11) * calm + org.holdWristX;
           const targetWristZ =
-            (-windVecX * 0.13 * oscWind + Math.cos(nowSec * 1.9 + org.phase) * 0.013) * calm;
+            (-windVecX * 0.13 * oscWind + Math.cos(nowSec * 1.9 + org.phase) * 0.013) * calm + org.holdWristZ;
 
-          org.wristVelX += ((targetWristX - org.wristX) * (org.stiffness * 1.35) - org.wristVelX * (org.damping * 1.15)) * dt;
-          org.wristVelZ += ((targetWristZ - org.wristZ) * (org.stiffness * 1.35) - org.wristVelZ * (org.damping * 1.15)) * dt;
+          org.wristVelX += ((targetWristX - org.wristX) * (liveStiff * 1.35) - org.wristVelX * (org.damping * 1.15)) * dt;
+          org.wristVelZ += ((targetWristZ - org.wristZ) * (liveStiff * 1.35) - org.wristVelZ * (org.damping * 1.15)) * dt;
           org.wristX += org.wristVelX * dt;
           org.wristZ += org.wristVelZ * dt;
 
@@ -9824,7 +10528,61 @@
           org.uniforms.uFlutter.value = (0.28 + windForce * 1.25) * calm;
           org.uniforms.uLeafWet.value = leafWetness;
           org.uniforms.uTranslucency.value = translucencyAmt;
+          org.uniforms.uTurgorLift.value = turgorDelta * 1.35;
+          org.uniforms.uBrixVigor.value = W.brixLevel;
+          org.uniforms.uHoldPos.value.copy(org.holdLocalPt);
+          org.uniforms.uHoldPull.value = org.holdActive ? Math.max(0.12, -org.holdDisp.y * 2.2) : (org.uniforms.uHoldPull.value * Math.pow(0.004, dt));
           org.uniforms.uTouchAge.value += dt;
+
+          const wetFeed = Math.max(W.rainIntensity * 0.28, W.dewFactor * 0.08, (W.puddleLevel || 0) * 0.04);
+          org.pearlMass = Math.max(0.0, Math.min(1.0, org.pearlMass + (wetFeed - 0.035 * (1.0 - leafWetness)) * dt));
+          const showPearl = org.pearlMass > 0.14 && leafWetness > 0.16 && !isEnteredLeaf && organOpenP < 0.15;
+          org.pikoPearlMesh.visible = showPearl;
+          if (showPearl) {
+            const gravX = -(org.rotZ + org.wristZ) * 0.18;
+            const gravZ = (org.rotX + org.wristX - 0.48) * 0.22;
+            org.pearlVelX += ((gravX - org.pearlSloshX) * 18.0 - org.pearlVelX * 3.2) * dt;
+            org.pearlVelZ += ((gravZ - org.pearlSloshZ) * 18.0 - org.pearlVelZ * 3.2) * dt;
+            org.pearlSloshX = Math.max(-0.14, Math.min(0.14, org.pearlSloshX + org.pearlVelX * dt));
+            org.pearlSloshZ = Math.max(-0.12, Math.min(0.18, org.pearlSloshZ + org.pearlVelZ * dt));
+            const px = org.pearlSloshX * org.leafSize * 0.65;
+            const pz = (0.012 + org.pearlSloshZ * 0.65) * org.leafSize;
+            const py = getLeafLocalSurfaceY(org, px, pz) + 0.004 * org.leafSize;
+            const pRad = (0.018 + 0.024 * org.pearlMass) * Math.sqrt(org.leafSize * 0.65);
+            const wobble = 1.0 + Math.sin(nowSec * 9.5 + org.phase) * 0.06 * (Math.abs(org.pearlVelX) + Math.abs(org.pearlVelZ) + 0.2);
+            org.pikoPearlMesh.position.set(px, py, pz);
+            org.pikoPearlMesh.scale.set(pRad * wobble, pRad / Math.sqrt(wobble), pRad * (2.0 - wobble));
+            if (org.pearlSloshZ > 0.145 && org.pearlMass > 0.35) {
+              org.pearlMass *= 0.35;
+              org.pearlSloshZ = 0.04;
+              dislodgeDewOnOrgan(org, 2);
+            }
+          }
+
+          const showGutt = W.guttationFactor > 0.08 && !isEnteredLeaf && organOpenP < 0.15;
+          org.guttPearlMesh.visible = showGutt;
+          if (showGutt) {
+            org.guttCharge += dt * (0.11 + 0.16 * W.guttationFactor);
+            if (org.guttCharge >= 1.0) {
+              org.guttCharge = 0.12;
+              for (let di = 0; di < dewDrops.length; di++) {
+                const dd = dewDrops[di];
+                if (dd.organ === org && !dd.falling && !dd.sliding) {
+                  const tipLz = 0.49 * org.leafSize;
+                  const tipLy = getLeafLocalSurfaceY(org, 0, tipLz);
+                  dd.worldPos.set(0, tipLy, tipLz).applyMatrix4(org.leafPivot.matrixWorld);
+                  dd.worldVel.set(org.vel.x * 0.3, -0.15, 0.04);
+                  dd.falling = true;
+                  break;
+                }
+              }
+            }
+            const gTipZ = 0.495 * org.leafSize;
+            const gTipY = getLeafLocalSurfaceY(org, 0, gTipZ) - 0.014 * org.leafSize;
+            const gRad = (0.010 + 0.015 * org.guttCharge) * W.guttationFactor * Math.sqrt(org.leafSize * 0.65);
+            org.guttPearlMesh.position.set(0, gTipY, gTipZ);
+            org.guttPearlMesh.scale.setScalar(Math.max(0.0001, gRad));
+          }
         }
 
         // 5. Droplets, Rain Streaks & Crumbs
@@ -9868,16 +10626,17 @@
               if (d.falling) {
                 d.worldVel.y -= 9.4 * dt;
                 d.worldPos.addScaledVector(d.worldVel, dt);
-                if (d.worldPos.y <= 0.04) {
+                const dropGroundY = getWorldTopSoilY(d.worldPos.x, d.worldPos.z);
+                if (d.worldPos.y <= dropGroundY + 0.008) {
                   d.falling = false;
                   d.respawnTimer = 0.8 + Math.random() * 2.2;
                   const su = Math.max(0, Math.min(1, (d.worldPos.x + 4.8) / 9.6));
-                  const sv = Math.max(0, Math.min(1, (d.worldPos.y + 2.95 + Math.max(0, 1.40 - d.worldPos.z)) / 6.8));
-                  stampSoilTouch(su, sv, 8, 0.06, 0.55);
+                  const sv = Math.max(0, Math.min(1, (dropGroundY + 2.95 + Math.max(0, 1.40 - d.worldPos.z)) / 6.8));
+                  stampSoilTouch(su, sv, 8, 0.08, 0.62, 0.0);
                   if (d.worldPos.z < 1.38 && d.worldPos.z > -2.4) {
-                    spawnMudSplashRing(d.worldPos.x, 0.03, Math.min(1.32, d.worldPos.z));
+                    spawnMudSplashRing(d.worldPos.x, dropGroundY, Math.min(1.32, d.worldPos.z));
                   }
-                  Sound.waterDropPlip(W.soilWetness, 0.055);
+                  Sound.waterDropPlip(Math.max(W.soilWetness, W.puddleLevel || 0), 0.055);
                   dummyObj.scale.setScalar(0.00001);
                 } else {
                   dummyObj.position.copy(d.worldPos);
