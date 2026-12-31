@@ -111,6 +111,23 @@
     #microReturnWrap.revealed .drdirt-pill-btn {
       pointer-events: auto;
     }
+    #mimosaReturnWrap {
+      position: fixed;
+      inset: 0;
+      z-index: 24;
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    #mimosaReturnWrap.revealed {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: none;
+    }
+    #mimosaReturnWrap.revealed .kalo-return-tab {
+      pointer-events: auto;
+    }
     .micro-bottom-dock {
       position: fixed;
       left: 50%;
@@ -416,6 +433,15 @@
   <div id="externalDoorWrap">
     <a id="externalPortalLink" href="https://backroom.alongwithyou.app" target="_blank" rel="noopener" aria-label="Enter"></a>
     <button id="extLeafReturnBtn" class="kalo-return-tab" type="button" aria-label="Return">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 21.2C12 21.2 4.2 15.1 4.2 9.1C4.2 5.9 6.6 3.5 9.3 3.5C10.8 3.5 11.6 4.4 12 5.6C12.4 4.4 13.2 3.5 14.7 3.5C17.4 3.5 19.8 5.9 19.8 9.1C19.8 15.1 12 21.2 12 21.2Z" fill="#8be058" stroke="#eaffd8" stroke-width="1.35"/>
+        <circle cx="12" cy="9.2" r="1.3" fill="#6b2435"/>
+      </svg>
+    </button>
+  </div>
+
+  <div id="mimosaReturnWrap">
+    <button id="mimosaLeafReturnBtn" class="kalo-return-tab" type="button" aria-label="Zoom Out">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M12 21.2C12 21.2 4.2 15.1 4.2 9.1C4.2 5.9 6.6 3.5 9.3 3.5C10.8 3.5 11.6 4.4 12 5.6C12.4 4.4 13.2 3.5 14.7 3.5C17.4 3.5 19.8 5.9 19.8 9.1C19.8 15.1 12 21.2 12 21.2Z" fill="#8be058" stroke="#eaffd8" stroke-width="1.35"/>
         <circle cx="12" cy="9.2" r="1.3" fill="#6b2435"/>
@@ -1285,18 +1311,16 @@
             ns.buffer = pinkBuf;
             const bp = c.createBiquadFilter();
             bp.type = "bandpass";
-            const startF = 240 + Math.random() * 180;
-            const endF = 680 + Math.random() * 520;
+            const startF = 320 + Math.random() * 140;
             bp.frequency.setValueAtTime(startF, now);
-            bp.frequency.exponentialRampToValueAtTime(endF, now + 0.075);
-            bp.frequency.exponentialRampToValueAtTime(190, now + 0.15);
-            bp.Q.value = 5.5 + wetness * 4.0;
+            bp.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+            bp.Q.value = 1.15;
             const g = c.createGain();
             g.gain.setValueAtTime(0.0001, now);
-            g.gain.linearRampToValueAtTime(amp * 0.42, now + 0.016);
-            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+            g.gain.linearRampToValueAtTime(amp * 0.24, now + 0.018);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
             ns.connect(bp); bp.connect(g); g.connect(c.destination);
-            ns.start(now, Math.random() * 2.0, 0.18);
+            ns.start(now, Math.random() * 2.0, 0.17);
           } else {
             for (let k = 0; k < 3; k++) {
               const t0 = now + k * (0.018 + Math.random() * 0.02);
@@ -1343,59 +1367,53 @@
           osc.start(now); osc.stop(now + 0.23);
         }
 
-        function waterDropPlip(wetness, vol) {
+        function waterDropPlip() {
+          // Intentionally silent: zero droplet popping sounds
+        }
+
+        let lastWhisperMs = 0;
+        function softFoliageWhisper(intensity) {
           const c = ensureContext();
           if (!c || c.state !== "running") return;
           const nowMs = performance.now();
-          if (nowMs - lastDropSfxMs < 42) return;
-          lastDropSfxMs = nowMs;
+          if (nowMs - lastWhisperMs < 46) return;
+          lastWhisperMs = nowMs;
           const now = c.currentTime;
-          const amp = Math.max(0.01, Math.min(0.16, vol || 0.07));
-          const osc = c.createOscillator();
+          const amp = Math.max(0.02, Math.min(0.20, intensity || 0.09));
+          const ns = c.createBufferSource();
+          ns.buffer = whiteBuf;
+          const bp = c.createBiquadFilter();
+          bp.type = "bandpass";
+          bp.Q.value = 1.08;
+          bp.frequency.setValueAtTime(1820 + Math.random() * 420, now);
+          bp.frequency.exponentialRampToValueAtTime(1120, now + 0.18);
           const g = c.createGain();
-          osc.type = "sine";
-          const fStart = wetness > 0.45 ? (580 + Math.random() * 340) : (320 + Math.random() * 160);
-          osc.frequency.setValueAtTime(fStart, now);
-          osc.frequency.exponentialRampToValueAtTime(fStart * (wetness > 0.45 ? 1.72 : 0.68), now + 0.048);
           g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(amp, now + 0.004);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.056);
-          osc.connect(g); g.connect(c.destination);
-          osc.start(now); osc.stop(now + 0.065);
+          g.gain.linearRampToValueAtTime(amp * 0.11, now + 0.024);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
+          ns.connect(bp); bp.connect(g); g.connect(c.destination);
+          ns.start(now, Math.random() * 1.8, 0.22);
         }
 
         function awapuhiSqueeze(amp) {
           const c = ensureContext();
           if (!c || c.state !== "running") return;
           const now = c.currentTime;
-          const vol = Math.min(0.24, Math.max(0.05, amp || 0.14));
+          const vol = Math.min(0.22, Math.max(0.05, amp || 0.13));
 
-          // Juicy mucilage bract squeeze + warm nectar bead resonance
           const ns = c.createBufferSource();
           ns.buffer = pinkBuf;
           const bp = c.createBiquadFilter();
           bp.type = "bandpass";
-          bp.Q.value = 3.4;
-          bp.frequency.setValueAtTime(420, now);
-          bp.frequency.exponentialRampToValueAtTime(1180, now + 0.065);
-          bp.frequency.exponentialRampToValueAtTime(540, now + 0.14);
+          bp.Q.value = 1.35;
+          bp.frequency.setValueAtTime(480, now);
+          bp.frequency.exponentialRampToValueAtTime(340, now + 0.14);
           const ng = c.createGain();
           ng.gain.setValueAtTime(0.0001, now);
-          ng.gain.linearRampToValueAtTime(vol * 0.72, now + 0.018);
+          ng.gain.linearRampToValueAtTime(vol * 0.48, now + 0.020);
           ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.155);
           ns.connect(bp); bp.connect(ng); ng.connect(c.destination);
           ns.start(now, Math.random() * 1.2, 0.17);
-
-          const osc = c.createOscillator();
-          const og = c.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(520 + Math.random() * 110, now + 0.015);
-          osc.frequency.exponentialRampToValueAtTime(980 + Math.random() * 160, now + 0.078);
-          og.gain.setValueAtTime(0.0001, now + 0.015);
-          og.gain.linearRampToValueAtTime(vol * 0.42, now + 0.026);
-          og.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
-          osc.connect(og); og.connect(c.destination);
-          osc.start(now + 0.015); osc.stop(now + 0.105);
         }
 
         function playPortalDive(stage) {
@@ -1424,7 +1442,7 @@
           ns.start(now, 0, 2.68);
         }
 
-        let nextCoquiTimer = 1.35;
+        let nextCoquiTimer = 0.45;
         let nextCricketTimer = 0.75;
         let nextDawnBirdTimer = 2.4;
         let nextNightDripTimer = 3.2;
@@ -1644,51 +1662,59 @@
           // Evolving Circadian Hawaiian Rainforest Wildlife (active on the outer Kalo stage; muffled underground)
           if (inMicroWorld || portalState.phase !== "idle") return;
 
-          if (curWeather.nightFactor > 0.32) {
-            // --- EVOLVING HAWAIIAN NIGHT CHORUS (Dusk -> Midnight -> Deep Mist -> 4am Pre-Dawn Hush!) ---
-            // `arc` in [0..1]:
-            //   0.00..0.28 = Dusk & Early Evening: lively multi-coqui chorus, frequent call-and-response duets, warm fast crickets
-            //   0.28..0.56 = Mid-Night Rainforest: unhurried conversational coquis, steady hypnotic tree crickets, canopy drips
-            //   0.56..0.78 = Late-Night Mountain Cool: slower lower-pitched crickets, misty distant solitary coquis
-            //   0.78..1.00 = Pre-Dawn Stillness (3:30-5:30 AM): hushed forest breath, occasional sleepy lone distant coqui & dew drops
+          if (curWeather.nightFactor > 0.24) {
+            // --- LIVELY PUNA HAWAIIAN NIGHT COQUI CHORUS (Multi-layered near, mid & distant frogs across the ferns & ʻōhiʻa!) ---
             const coolAir = Math.min(1.0, Math.max(0.0, (arc - 0.15) / 0.75));
-            const heavyStormDamp = curWeather.rainIntensity > 0.72 ? 1.75 : 1.0;
+            const heavyStormDamp = curWeather.rainIntensity > 0.72 ? 1.45 : 1.0;
 
             nextCoquiTimer -= dt;
             if (nextCoquiTimer <= 0) {
-              let minGap, maxGap, minDist, duetProb, singleKoProb;
-              if (arc < 0.28) {
-                // Peak evening Puna coqui chorus!
-                minGap = 1.25; maxGap = 3.10; minDist = 0.08; duetProb = 0.52; singleKoProb = 0.04;
-              } else if (arc < 0.56) {
-                // Settled mid-night rainforest duets
-                minGap = 2.40; maxGap = 5.40; minDist = 0.20; duetProb = 0.34; singleKoProb = 0.08;
-              } else if (arc < 0.78) {
-                // Deep-night cool mist spacing
-                minGap = 4.60; maxGap = 9.20; minDist = 0.38; duetProb = 0.16; singleKoProb = 0.16;
+              let minGap, maxGap, minDist, duetProb, trioProb, singleKoProb;
+              if (arc < 0.34) {
+                // Full evening Puna coqui chorus!
+                minGap = 0.38; maxGap = 1.08; minDist = 0.06; duetProb = 0.80; trioProb = 0.46; singleKoProb = 0.04;
+              } else if (arc < 0.64) {
+                // Rich mid-night rainforest chorus & duets
+                minGap = 0.56; maxGap = 1.48; minDist = 0.10; duetProb = 0.72; trioProb = 0.34; singleKoProb = 0.06;
+              } else if (arc < 0.82) {
+                // Late-night misty chorus
+                minGap = 0.88; maxGap = 2.00; minDist = 0.18; duetProb = 0.56; trioProb = 0.22; singleKoProb = 0.10;
               } else {
-                // Meditative pre-dawn hush (e.g. 4:25 AM HST): lone sleepy distant coqui in the wet ferns
-                minGap = 7.50; maxGap = 14.50; minDist = 0.52; duetProb = 0.06; singleKoProb = 0.28;
+                // Pre-dawn wet ferns chorus
+                minGap = 1.30; maxGap = 2.75; minDist = 0.26; duetProb = 0.42; trioProb = 0.14; singleKoProb = 0.16;
               }
 
-              const pan1 = (Math.random() * 1.64) - 0.82;
-              const dist1 = minDist + Math.random() * (0.94 - minDist);
-              const pitch1 = (0.95 + Math.random() * 0.12) * (1.0 - coolAir * 0.035);
+              const pan1 = (Math.random() * 1.72) - 0.86;
+              const dist1 = minDist + Math.random() * (0.90 - minDist);
+              const pitch1 = (0.92 + Math.random() * 0.17) * (1.0 - coolAir * 0.03);
               const wetForest = curWeather.soilWetness > 0.45 || curWeather.rainIntensity > 0.08 || curWeather.dewFactor > 0.3;
 
               playCoquiFrogCall(pan1, dist1, pitch1, Math.random() < singleKoProb, wetForest);
 
-              // Natural territorial / conversational answer from an opposite tree or fern!
+              // Answering frog from opposite ferns / tree trunk
               if (Math.random() < duetProb) {
-                const replyDelayMs = 360 + Math.random() * 340;
-                const pan2 = -pan1 * (0.55 + Math.random() * 0.4) + (Math.random() - 0.5) * 0.25;
-                const dist2 = Math.min(0.95, dist1 + 0.18 + Math.random() * 0.25);
-                const pitch2 = pitch1 * (Math.random() < 0.5 ? 1.055 : 0.945);
+                const replyDelayMs = 240 + Math.random() * 340;
+                const pan2 = Math.max(-0.9, Math.min(0.9, -pan1 * (0.55 + Math.random() * 0.42) + (Math.random() - 0.5) * 0.28));
+                const dist2 = Math.min(0.94, Math.max(0.08, dist1 + (Math.random() - 0.25) * 0.38));
+                const pitch2 = pitch1 * (Math.random() < 0.5 ? (1.04 + Math.random() * 0.05) : (0.92 + Math.random() * 0.04));
                 setTimeout(function () {
                   if (portalState.phase === "idle" && !document.hidden) {
                     playCoquiFrogCall(pan2, dist2, pitch2, false, wetForest);
                   }
                 }, replyDelayMs);
+              }
+
+              // Third distant canopy / gulch frog weaving into the Puna night
+              if (Math.random() < trioProb) {
+                const trioDelayMs = 580 + Math.random() * 420;
+                const pan3 = (Math.random() * 1.6) - 0.8;
+                const dist3 = 0.42 + Math.random() * 0.52;
+                const pitch3 = (0.91 + Math.random() * 0.18) * (1.0 - coolAir * 0.03);
+                setTimeout(function () {
+                  if (portalState.phase === "idle" && !document.hidden) {
+                    playCoquiFrogCall(pan3, dist3, pitch3, Math.random() < 0.08, wetForest);
+                  }
+                }, trioDelayMs);
               }
 
               nextCoquiTimer = (minGap + Math.random() * (maxGap - minGap)) * heavyStormDamp;
@@ -1702,15 +1728,6 @@
                 playNightTreeCricket((Math.random() - 0.5) * 1.5, coolAir, cricketPresence * curWeather.nightFactor);
               }
               nextCricketTimer = (0.75 + coolAir * 1.65 + Math.random() * (1.2 + coolAir * 2.1));
-            }
-
-            // Occasional quiet mossy canopy dew-drop plip in the deep night & pre-dawn mist
-            if (arc > 0.35 && (curWeather.dewFactor > 0.18 || curWeather.soilWetness > 0.45) && curWeather.rainIntensity < 0.25) {
-              nextNightDripTimer -= dt;
-              if (nextNightDripTimer <= 0) {
-                waterDropPlip(0.75, 0.028 + Math.random() * 0.02);
-                nextNightDripTimer = 4.2 + Math.random() * 6.5;
-              }
             }
           } else if (curWeather.rainIntensity < 0.45) {
             // --- DAWN & DAYTIME HAWAIIAN HONEYCREEPERS (ʻAmakihi & ʻApapane in the ʻŌhiʻa Canopy) ---
@@ -1737,6 +1754,7 @@
           cormOrRootTouch: cormOrRootTouch,
           awapuhiSqueeze: awapuhiSqueeze,
           waterDropPlip: waterDropPlip,
+          softFoliageWhisper: softFoliageWhisper,
           playPortalDive: playPortalDive,
           updateAmbient: updateAmbient
         };
@@ -2074,12 +2092,30 @@
       const rainforestVines = [];
       const rainforestTrunks = [];
       const rainforestMistVeils = [];
+      const mimosaFronds = [];
+      const mimosaPatches = [];
+      const mimosaCloseHitMeshes = [];
+      const dirtTinySprouts = [];
+      const mimosaReturnWrap = document.getElementById("mimosaReturnWrap");
+      const mimosaLeafReturnBtn = document.getElementById("mimosaLeafReturnBtn");
+      const mimosaZoomState = {
+        active: false,
+        patchIdx: 0,
+        blend: 0.0,
+        macroFov: 64.0,
+        zoom: 1.0,
+        targetZoom: 1.0,
+        camPos: new THREE.Vector3(0, 0.94, 10.6),
+        camTarget: new THREE.Vector3(0.02, 0.78, 1.34)
+      };
       const rootFibers = [];
       const crumbParticles = [];
       const splashRings = [];
       const portalStencilMaterials = [];
 
       const camState = {
+        baseFov: 43,
+        curFov: 43,
         basePos: new THREE.Vector3(0, 0.94, 10.6),
         baseTarget: new THREE.Vector3(0.02, 0.78, 1.34),
         curPos: new THREE.Vector3(0, 0.94, 10.6),
@@ -2182,19 +2218,33 @@
         microCamera.updateProjectionMatrix();
 
         if (aspect < 0.78) {
-          camera.fov = 43;
-          const halfTan = Math.tan((camera.fov * Math.PI) / 360);
+          camState.baseFov = 43;
+          const halfTan = Math.tan((camState.baseFov * Math.PI) / 360);
           const reqDist = 2.12 / Math.max(0.34, halfTan * aspect);
           camState.basePos.set(0.0, 0.94, 1.34 + Math.min(13.2, Math.max(8.4, reqDist)));
           camState.baseTarget.set(0.02, 0.78, 1.34);
         } else if (aspect < 1.15) {
-          camera.fov = 40;
+          camState.baseFov = 40;
           camState.basePos.set(0.0, 0.88, 8.5);
           camState.baseTarget.set(0.0, 0.70, 1.34);
         } else {
-          camera.fov = 37;
+          camState.baseFov = 37;
           camState.basePos.set(0.0, 0.90, 7.65);
           camState.baseTarget.set(0.0, 0.72, 1.34);
+        }
+        const reqMacroHt = Math.max(Math.tan((43.0 * Math.PI) / 360), 0.47 / Math.max(0.36, aspect));
+        mimosaZoomState.macroFov = Math.min(72.0, (2.0 * Math.atan(reqMacroHt) * 180.0) / Math.PI);
+        if (mimosaZoomState.active && mimosaPatches.length) {
+          for (let mp = 0; mp < mimosaPatches.length; mp++) {
+            if (mimosaPatches[mp].patchIdx === mimosaZoomState.patchIdx) {
+              computeMimosaClosePose(mimosaPatches[mp], aspect);
+              break;
+            }
+          }
+        }
+        if (!mimosaZoomState.active && mimosaZoomState.blend < 0.01) {
+          camState.curFov = camState.baseFov;
+          camera.fov = camState.baseFov;
         }
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
@@ -2290,8 +2340,13 @@
                 "diffuseColor.rgb *= mix(dryCol, wetCol, pow(localWet, 0.72));",
                 "float topFloorMask = smoothstep(0.14, 0.76, upFacing);",
                 "float fernUnderstoryShade = 1.0 - smoothstep(-1.15, 1.25, vWorldPosSoil.z) * 0.35;",
+                "float camDistSoil = length(cameraPosition - vWorldPosSoil);",
+                "float macroVis = (1.0 - smoothstep(1.25, 3.60, camDistSoil)) * topFloorMask;",
                 "vec3 darkHumus = mix(vec3(0.044, 0.032, 0.023), vec3(0.028, 0.046, 0.022), smoothstep(0.35, 0.76, mossN));",
-                "diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 0.20, darkHumus, 0.80 + 0.16 * fernUnderstoryShade), topFloorMask);",
+                "float softMossDetail = noiseS(vWorldPosSoil.xz * 22.0 + vec2(3.1, -1.9));",
+                "darkHumus *= mix(1.0, 0.88 + 0.24 * softMossDetail, macroVis * 0.65);",
+                "float uvBlend = (0.80 + 0.16 * fernUnderstoryShade) + macroVis * 0.18;",
+                "diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 0.20, darkHumus, clamp(uvBlend, 0.0, 0.995)), topFloorMask);",
                 "float puddleFilm = smoothstep(0.76, 0.98, localWet) * puddleHollow * uRain;",
                 "diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.042, 0.038), puddleFilm * 0.55);",
                 "diffuseColor.rgb *= (1.0 - tSamp.r * 0.34);",
@@ -2306,13 +2361,14 @@
                 "diffuseColor.rgb *= mix(0.55 + 0.45 * backFade, nightEdgeVignette, uNight);"
               ].join("\n")
             )
+
             .replace(
               "#include <roughnessmap_fragment>",
               [
                 "#include <roughnessmap_fragment>",
                 "float baseRough = mix(0.97, 0.24, pow(localWet, 0.85) * frontFacing);",
                 "// Keep horizontal forest floor velvety matte-damp humus so sky light never washes it gray:",
-                "roughnessFactor = mix(baseRough, mix(0.96, 0.74, localWet), topFloorMask);",
+                "roughnessFactor = mix(baseRough, mix(0.96, 0.78, localWet), topFloorMask);",
                 "roughnessFactor = mix(roughnessFactor, 0.12, puddleFilm * 0.5 + rivulet * 0.45 * frontFacing);"
               ].join("\n")
             );
@@ -3728,7 +3784,7 @@
           { x: -3.25, y:  0.25, z: -0.45, r: 0.84, seed: 8.2 },  // Left cavern wall
           { x:  2.72, y: -0.22, z: -0.68, r: 0.80, seed: 10.4 }, // Right cavern wall (Tardigrade #2!)
           { x: -1.55, y: -1.15, z:  3.10, r: 0.74, seed: 13.1 }, // Rear-left crumb
-          { x: -0.52, y:  0.02, z:  2.88, r: 0.70, seed: 15.8 }, // Rear crumb (Tardigrade #3!)
+          { x: -1.62, y:  1.08, z:  2.92, r: 0.68, seed: 15.8 }, // Upper-rear-left crumb (Tardigrade #3 — keeps z+ entry corridor 100% clear!)
           { x:  1.65, y:  1.15, z:  3.25, r: 0.70, seed: 17.3 }, // Rear-right crumb (Rotifer #2!)
           { x:  0.15, y: -3.15, z: -0.35, r: 0.92, seed: 18.2 }, // Deep pore floor
           { x: -0.85, y: -2.85, z:  1.85, r: 0.72, seed: 21.0 }, // Rear floor aggregate
@@ -3847,7 +3903,7 @@
           [new THREE.Vector3(-0.68,  1.15, -2.35), new THREE.Vector3(-0.12,  0.35, -2.50), new THREE.Vector3(0.85, -0.35, -2.68), new THREE.Vector3(1.75, -0.90, -2.80)],
           [new THREE.Vector3(-3.15,  0.25, -0.45), new THREE.Vector3(-2.35,  0.85,  1.15), new THREE.Vector3(-1.55, -1.05,  3.05)],
           [new THREE.Vector3( 2.70, -0.22, -0.68), new THREE.Vector3( 2.45,  0.45,  1.45), new THREE.Vector3( 1.65,  1.10,  3.20)],
-          [new THREE.Vector3(-1.55, -1.05,  3.05), new THREE.Vector3(-0.52,  0.02,  2.88), new THREE.Vector3( 0.65,  0.42,  3.08), new THREE.Vector3( 1.65,  1.10,  3.20)],
+          [new THREE.Vector3(-1.55, -1.05,  3.05), new THREE.Vector3(-1.62,  1.08,  2.92), new THREE.Vector3( 0.65,  0.42,  3.08), new THREE.Vector3( 1.65,  1.10,  3.20)],
           [new THREE.Vector3(-1.32, -1.25, -2.62), new THREE.Vector3(-0.75, -2.35, -1.45), new THREE.Vector3( 0.15, -3.05, -0.35), new THREE.Vector3( 1.75, -0.95, -2.80)],
           [new THREE.Vector3(-3.18,  0.22, -0.45), new THREE.Vector3(-2.25, -0.45, -1.65), new THREE.Vector3(-1.32, -1.12, -2.62)],
           [new THREE.Vector3( 1.75, -0.92, -2.80), new THREE.Vector3( 2.38, -0.58, -1.72), new THREE.Vector3( 2.72, -0.22, -0.68)],
@@ -3861,7 +3917,7 @@
           [new THREE.Vector3(-0.68,  1.15, -2.35), new THREE.Vector3(-1.08,  0.15, -2.52), new THREE.Vector3(-1.32, -1.08, -2.62)],
           [new THREE.Vector3(-0.68,  1.15, -2.35), new THREE.Vector3( 0.18,  1.45, -2.82), new THREE.Vector3( 1.35,  1.82, -3.35)],
           [new THREE.Vector3( 0.62,  1.25,  1.95), new THREE.Vector3( 1.12,  1.18,  2.62), new THREE.Vector3( 1.65,  1.12,  3.20)],
-          [new THREE.Vector3( 0.62,  1.25,  1.95), new THREE.Vector3( 0.02,  0.65,  2.45), new THREE.Vector3(-0.52,  0.04,  2.88)],
+          [new THREE.Vector3( 0.62,  1.25,  1.95), new THREE.Vector3(-0.48,  1.16,  2.45), new THREE.Vector3(-1.62,  1.10,  2.92)],
           [new THREE.Vector3( 0.00,  2.70, -0.10), new THREE.Vector3( 0.48,  3.02,  0.28), new THREE.Vector3( 0.95,  3.32,  0.65)],
           [new THREE.Vector3( 0.00,  2.70, -0.10), new THREE.Vector3(-0.38,  1.92, -1.25), new THREE.Vector3(-0.68,  1.15, -2.35)],
           [new THREE.Vector3(-0.42, -0.38, -2.48), new THREE.Vector3(-0.15, -1.12, -2.72), new THREE.Vector3( 0.35, -1.62, -2.88)],
@@ -3871,7 +3927,7 @@
           [new THREE.Vector3( 2.70, -0.22, -0.68), new THREE.Vector3( 1.95, -1.55, -0.52), new THREE.Vector3( 0.15, -3.05, -0.35)],
           [new THREE.Vector3(-2.25, -0.45, -1.65), new THREE.Vector3(-1.85, -1.55, -1.15), new THREE.Vector3(-0.75, -2.35, -1.45)],
           [new THREE.Vector3( 0.65,  0.42,  3.08), new THREE.Vector3( 0.85,  1.85,  2.15), new THREE.Vector3( 0.95,  3.30,  0.65)],
-          [new THREE.Vector3(-0.52,  0.02,  2.88), new THREE.Vector3(-1.62,  0.48,  2.05), new THREE.Vector3(-2.35,  0.85,  1.15)]
+          [new THREE.Vector3(-1.62,  1.08,  2.92), new THREE.Vector3(-1.98,  0.96,  2.05), new THREE.Vector3(-2.35,  0.85,  1.15)]
         ];
 
         for (let h = 0; h < primarySeptatePaths.length; h++) {
@@ -4435,7 +4491,7 @@
         // Hero Water Bear perched naturally right on top of Front-Left Humic Crumb + 2 companions around 360°!
         spawn3DTardigrade(new THREE.Vector3(-0.78, -0.46, -2.12), new THREE.Euler(0.08,  0.38, 0.20), 1.56);
         spawn3DTardigrade(new THREE.Vector3( 1.94,  0.28, -0.72), new THREE.Euler(0.06, -1.35, 0.18), 1.50);
-        spawn3DTardigrade(new THREE.Vector3(-0.48,  0.52,  2.28), new THREE.Euler(-0.08, 2.75, 0.16), 1.46);
+        spawn3DTardigrade(new THREE.Vector3(-1.54,  1.54,  2.38), new THREE.Euler(-0.08, 2.55, 0.16), 1.46);
 
         // 6. 5 SLEEK SLIPPER-SHAPED 3D CILIATES (Paramecium / Colpoda) WITH ORAL GROOVE, STELLATE CONTRACTILE VACUOLES & SHIMMERING CILIA!
         const stellateCanalGeo = new THREE.ConeGeometry(0.005, 0.042, 5);
@@ -6217,15 +6273,24 @@
             const t = (v - 0.60) / 0.40;
             const frontZ = baseZ - rad;
             z = frontZ - Math.pow(t, 1.10) * (frontZ - (-3.45));
-            // Rolling 3D mossy rainforest floor mounds, fern berms & ʻōhiʻa root buttress hummocks (eliminates flat horizontal shelf line!)
+            // Rolling 3D mossy rainforest floor mounds + gentle sunny berms elevating the back sensitive-grass beds into clear view!
+            const mimosaBerm =
+              (0.174 * Math.exp(-(((x + 0.62) * (x + 0.62)) / 0.31 + ((z - 0.34) * (z - 0.34)) / 0.27)) +
+               0.140 * Math.exp(-(((x - 0.40) * (x - 0.40)) / 0.25 + ((z - 0.26) * (z - 0.26)) / 0.23))) *
+              Math.min(1.0, t * 4.5);
             const forestMounds =
               0.14 * Math.sin(x * 1.6 + z * 1.5) * Math.pow(t, 0.75) +
               0.08 * Math.cos(x * 3.4 - z * 2.7) * t +
               0.26 * Math.exp(-Math.pow((x + 1.85) / 0.85, 2)) * Math.pow(t, 0.65) +
-              0.24 * Math.exp(-Math.pow((x - 1.88) / 0.88, 2)) * Math.pow(t, 0.65);
-            y = lipY + soilNoise(x * 1.2, z * 1.2) * 1.45 + t * 0.22 + forestMounds;
+              0.24 * Math.exp(-Math.pow((x - 1.88) / 0.88, 2)) * Math.pow(t, 0.65) +
+              mimosaBerm;
+            const lipEndNoise = soilNoise(x * 1.3, 0.4) * 0.14;
+            const kFloor = Math.min(1.0, t * 3.2);
+            const sFloor = kFloor * kFloor * (3.0 - 2.0 * kFloor);
+            const floorNoise = lipEndNoise * (1.0 - sFloor) + soilNoise(x * 1.2, z * 1.2) * 1.45 * sFloor;
+            y = lipY + floorNoise + t * 0.22 + forestMounds * sFloor;
             const dStem = Math.hypot(x - PLANT_X, z - PLANT_Z);
-            y += 0.06 * Math.exp(-(dStem * dStem) / 0.28);
+            y += 0.06 * Math.exp(-(dStem * dStem) / 0.28) * sFloor;
             arcDist = (lipY - rad - EARTH_BOTTOM_Y) + (Math.PI * 0.5 * rad) + (frontZ - z);
           }
           ePos.setXYZ(i, x, y, z);
@@ -6246,6 +6311,669 @@
         unifiedEarthMesh.userData = { kind: "soil_unified", stage: "dirt" };
         scene.add(unifiedEarthMesh);
         interactiveMeshes.push(unifiedEarthMesh);
+
+        // Exact top-soil elevation helper matching `earthGeo` (including sensitive-grass berms) so zero stems float or bury!
+        function getTopSoilSurfaceY(x, z) {
+          const lipY = crestHeightAtX(x);
+          const baseZ = getCutawayWallZ(x, lipY - 0.03);
+          const rad = 0.085 + 0.022 * Math.sin(x * 7.7);
+          const frontZ = baseZ - rad;
+          if (z >= frontZ) {
+            return lipY + soilNoise(x * 1.3, 0.4) * 0.14;
+          }
+          const ratio = Math.max(0.0, Math.min(1.0, (frontZ - z) / Math.max(0.001, frontZ - (-3.45))));
+          const t = Math.pow(ratio, 1.0 / 1.10);
+          const mimosaBerm =
+            (0.174 * Math.exp(-(((x + 0.62) * (x + 0.62)) / 0.31 + ((z - 0.34) * (z - 0.34)) / 0.27)) +
+             0.140 * Math.exp(-(((x - 0.40) * (x - 0.40)) / 0.25 + ((z - 0.26) * (z - 0.26)) / 0.23))) *
+            Math.min(1.0, t * 4.5);
+          const forestMounds =
+            0.14 * Math.sin(x * 1.6 + z * 1.5) * Math.pow(t, 0.75) +
+            0.08 * Math.cos(x * 3.4 - z * 2.7) * t +
+            0.26 * Math.exp(-Math.pow((x + 1.85) / 0.85, 2)) * Math.pow(t, 0.65) +
+            0.24 * Math.exp(-Math.pow((x - 1.88) / 0.88, 2)) * Math.pow(t, 0.65) +
+            mimosaBerm;
+          const lipEndNoise = soilNoise(x * 1.3, 0.4) * 0.14;
+          const kFloor = Math.min(1.0, t * 3.2);
+          const sFloor = kFloor * kFloor * (3.0 - 2.0 * kFloor);
+          const floorNoise = lipEndNoise * (1.0 - sFloor) + soilNoise(x * 1.2, z * 1.2) * 1.45 * sFloor;
+          let y = lipY + floorNoise + t * 0.22 + forestMounds * sFloor;
+          const dStem = Math.hypot(x - PLANT_X, z - PLANT_Z);
+          y += 0.06 * Math.exp(-(dStem * dStem) / 0.28) * sFloor;
+          return y;
+        }
+
+        // 2B. AIRY HAWAIIAN SENSITIVE GRASS (PUA HILAHILA, MIMOSA PUDICA) — CLEAN 13-VERTEX ROUNDED-OBLONG PINNULES, RIGID PULVINULE HINGE FOLD & LIVING PERSONALITY!
+        (function buildSensitiveGrassPatches() {
+          const hitClearMat = new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false,
+            colorWrite: false,
+            side: THREE.DoubleSide
+          });
+
+          const mimosaStemMat = new THREE.MeshStandardMaterial({
+            color: 0x352b1d,
+            roughness: 0.84,
+            metalness: 0.01,
+            envMapIntensity: 0.16
+          });
+          const crownPulvinusGeo = new THREE.SphereGeometry(0.0026, 7, 5);
+
+          // Smooth 6-station (13-vertex) rounded-oblong Mimosa pudica leaflet profile:
+          // tapered petiolule base -> rounded basal shoulder -> parallel-elliptic blade -> silky pill-rounded obtuse apex!
+          const LEAFLET_STATIONS = [
+            [0.014, 0.15, 0.0001],
+            [0.125, 0.73, 0.0005],
+            [0.360, 0.99, 0.0009],
+            [0.650, 0.98, 0.0009],
+            [0.855, 0.74, 0.0006],
+            [0.955, 0.42, 0.0003]
+          ];
+
+          function buildMimosaPinnaHeadGeo(pinnaAngles, pinnaLen, pairCount) {
+            const positions = [];
+            const normals = [];
+            const uvs = [];
+            const foldMeta = [];    // x: side (-1/+1, 0 for rachilla), y: pairT (0..1), z: pinnaIndex (0..3)
+            const pinnaAxisAttr = [];
+            const hingePosAttr = [];
+            const leafLocalAttr = []; // x: across width (-1..+1), y: base-to-tip (0..1)
+            const indices = [];
+            let vOff = 0;
+            const nPin = pinnaAngles.length;
+
+            for (let p = 0; p < nPin; p++) {
+              const ang = pinnaAngles[p];
+              const axX = Math.sin(ang);
+              const axZ = Math.cos(ang);
+              const perpX = axZ;
+              const perpZ = -axX;
+              const isOuter = (nPin >= 4 && (p === 0 || p === nPin - 1));
+              const pLen = pinnaLen * (isOuter ? 0.86 : 1.0);
+
+              // Tapered olive-russet rachilla midrib ending cleanly right at the terminal leaflet pair (0.972 * pLen — ZERO blunt stick poke-out!)
+              const ribSegs = 8;
+              const maxRibT = 0.972;
+              for (let r = 0; r <= ribSegs; r++) {
+                const rt = (r / ribSegs) * maxRibT;
+                const dist = rt * pLen;
+                const archY = Math.sin(rt * Math.PI * 0.80) * pLen * 0.065 - rt * rt * pLen * 0.038;
+                const ribW = 0.00165 * (1.0 - 0.68 * (r / ribSegs));
+                const cx = axX * dist;
+                const cz = axZ * dist;
+                // Slight ridge lift along center of rib + soft side normals so it reads round instead of paper-flat
+                positions.push(cx - perpX * ribW, archY - 0.0002, cz - perpZ * ribW);
+                positions.push(cx + perpX * ribW, archY - 0.0002, cz + perpZ * ribW);
+                normals.push(-perpX * 0.35, 0.93, -perpZ * 0.35, perpX * 0.35, 0.93, perpZ * 0.35);
+                uvs.push(0.46, 0.25 + rt * 0.3, 0.54, 0.25 + rt * 0.3);
+                foldMeta.push(0.0, rt, p, 0.0, rt, p);
+                pinnaAxisAttr.push(axX, 0.0, axZ, axX, 0.0, axZ);
+                hingePosAttr.push(cx, archY, cz, cx, archY, cz);
+                leafLocalAttr.push(0.0, rt, 0.0, rt);
+              }
+              for (let r = 0; r < ribSegs; r++) {
+                const a = vOff + r * 2;
+                indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+              }
+              vOff += (ribSegs + 1) * 2;
+
+              // 15 cleanly spaced opposite pairs of 13-vertex rounded-oblong Mimosa pudica leaflets (ZERO neighbor overlap, ZERO sharp pentagons!)
+              for (let k = 0; k < pairCount; k++) {
+                const pt = 0.055 + (k / Math.max(1, pairCount - 1)) * 0.915;
+                const isTipPair = (k === pairCount - 1);
+                const isSubTip  = (k === pairCount - 2);
+                const dist = pt * pLen;
+                const archY = Math.sin(pt * Math.PI * 0.80) * pLen * 0.065 - pt * pt * pLen * 0.038;
+
+                let env = 0.62 + 0.38 * Math.sin(Math.pow(Math.min(1.0, pt / 0.92), 0.68) * Math.PI * 0.88);
+                if (isTipPair) env *= 0.72;
+                else if (isSubTip) env *= 0.88;
+
+                const lfLen = pLen * 0.184 * env;
+                const lfHalfW = pLen * 0.0236 * env; // Strictly < half pair spacing (0.0327 * pLen) so every leaflet has a crisp dark gap!
+                const cant = 0.18 + 0.10 * pt + (isTipPair ? 0.28 : (isSubTip ? 0.08 : 0.0));
+                const sinC = Math.sin(cant);
+                const cosC = Math.cos(cant);
+
+                const hx = axX * dist;
+                const hz = axZ * dist;
+
+                for (let sIdx = 0; sIdx < 2; sIdx++) {
+                  const side = sIdx === 0 ? -1.0 : 1.0;
+                  const outX = perpX * side;
+                  const outZ = perpZ * side;
+
+                  // Unit direction along leaflet length & perpendicular width in horizontal plane
+                  const dirX = outX * cosC + axX * sinC;
+                  const dirZ = outZ * cosC + axZ * sinC;
+                  const widX = axX * cosC - outX * sinC;
+                  const widZ = axZ * cosC - outZ * sinC;
+
+                  for (let st = 0; st < LEAFLET_STATIONS.length; st++) {
+                    const uAlong = LEAFLET_STATIONS[st][0];
+                    const wFrac  = LEAFLET_STATIONS[st][1];
+                    const camber = LEAFLET_STATIONS[st][2];
+                    const cx = hx + dirX * (uAlong * lfLen);
+                    const cz = hz + dirZ * (uAlong * lfLen);
+                    const hw = lfHalfW * wFrac;
+
+                    // Rear margin (-1) and Front margin (+1) with subtle 3D convex blade camber
+                    positions.push(cx - widX * hw, archY + camber * 0.35, cz - widZ * hw);
+                    positions.push(cx + widX * hw, archY + camber * 0.35, cz + widZ * hw);
+
+                    normals.push(-widX * 0.14, 0.99, -widZ * 0.14);
+                    normals.push( widX * 0.14, 0.99,  widZ * 0.14);
+
+                    uvs.push(0.36 + uAlong * 0.16, 0.30 - wFrac * 0.07);
+                    uvs.push(0.36 + uAlong * 0.16, 0.30 + wFrac * 0.07);
+
+                    foldMeta.push(side, pt, p, side, pt, p);
+                    pinnaAxisAttr.push(axX, 0.0, axZ, axX, 0.0, axZ);
+                    hingePosAttr.push(hx, archY, hz, hx, archY, hz);
+                    leafLocalAttr.push(-wFrac, uAlong, wFrac, uAlong);
+                  }
+
+                  // 13th vertex: silky pill-rounded obtuse apex
+                  positions.push(hx + dirX * lfLen, archY + 0.0002, hz + dirZ * lfLen);
+                  normals.push(dirX * 0.10, 0.995, dirZ * 0.10);
+                  uvs.push(0.54, 0.30);
+                  foldMeta.push(side, pt, p);
+                  pinnaAxisAttr.push(axX, 0.0, axZ);
+                  hingePosAttr.push(hx, archY, hz);
+                  leafLocalAttr.push(0.0, 1.0);
+
+                  for (let st = 0; st < LEAFLET_STATIONS.length - 1; st++) {
+                    const b = vOff + st * 2;
+                    if (side > 0) {
+                      indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+                    } else {
+                      indices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+                    }
+                  }
+                  const lastB = vOff + (LEAFLET_STATIONS.length - 1) * 2;
+                  const tipIdx = vOff + LEAFLET_STATIONS.length * 2;
+                  if (side > 0) {
+                    indices.push(lastB, lastB + 1, tipIdx);
+                  } else {
+                    indices.push(lastB, tipIdx, lastB + 1);
+                  }
+                  vOff += LEAFLET_STATIONS.length * 2 + 1;
+                }
+              }
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+            geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+            geo.setAttribute("aFoldMeta", new THREE.Float32BufferAttribute(foldMeta, 3));
+            geo.setAttribute("aPinnaAxis", new THREE.Float32BufferAttribute(pinnaAxisAttr, 3));
+            geo.setAttribute("aHingePos", new THREE.Float32BufferAttribute(hingePosAttr, 3));
+            geo.setAttribute("aLeafLocal", new THREE.Float32BufferAttribute(leafLocalAttr, 2));
+            geo.setIndex(indices);
+            geo.computeBoundingSphere();
+            if (geo.boundingSphere) geo.boundingSphere.radius *= 1.45;
+            return geo;
+          }
+
+          function createMimosaLocalizedFoldMaterial(uniforms, tintHex) {
+            const mat = new THREE.MeshStandardMaterial({
+              map: leafPbr.map,
+              color: tintHex || 0x86c954,
+              emissive: new THREE.Color(0x0b1906),
+              emissiveIntensity: 0.13,
+              roughness: 0.54,
+              metalness: 0.01,
+              side: THREE.DoubleSide,
+              envMapIntensity: 0.46
+            });
+            mat.onBeforeCompile = function (shader) {
+              shader.uniforms.uPinnaFold = uniforms.uPinnaFold;
+              shader.uniforms.uPinnaOrigin = uniforms.uPinnaOrigin;
+              shader.uniforms.uPinnaWave = uniforms.uPinnaWave;
+              shader.uniforms.uTime = uniforms.uTime;
+              shader.uniforms.uLeafWet = uniforms.uLeafWet;
+
+              const pinnaLookupGLSL = [
+                "float getPinnaVal(vec4 v, float idx) {",
+                "  if (idx < 0.5) return v.x;",
+                "  if (idx < 1.5) return v.y;",
+                "  if (idx < 2.5) return v.z;",
+                "  return v.w;",
+                "}"
+              ].join("\n");
+
+              shader.vertexShader = shader.vertexShader
+                .replace(
+                  "#include <common>",
+                  [
+                    "#include <common>",
+                    "attribute vec3 aFoldMeta;",
+                    "attribute vec3 aPinnaAxis;",
+                    "attribute vec3 aHingePos;",
+                    "attribute vec2 aLeafLocal;",
+                    "uniform vec4 uPinnaFold;",
+                    "uniform vec4 uPinnaOrigin;",
+                    "uniform vec4 uPinnaWave;",
+                    "uniform float uTime;",
+                    "varying float vPairFold;",
+                    "varying float vIsRib;",
+                    "varying vec2 vLeafLocal;",
+                    pinnaLookupGLSL
+                  ].join("\n")
+                )
+                .replace(
+                  "#include <beginnormal_vertex>",
+                  [
+                    "#include <beginnormal_vertex>",
+                    "float nSide = aFoldMeta.x;",
+                    "float nPairT = aFoldMeta.y;",
+                    "float nPIdx = aFoldMeta.z;",
+                    "float nPFold = getPinnaVal(uPinnaFold, nPIdx);",
+                    "float nPOrig = getPinnaVal(uPinnaOrigin, nPIdx);",
+                    "float nPWave = getPinnaVal(uPinnaWave, nPIdx);",
+                    "float nDist = abs(nPairT - nPOrig);",
+                    "float nDom = clamp(nPFold * (1.0 + nPWave * 0.96) - nDist * nPWave, 0.0, 1.0);",
+                    "float nEase = nDom * nDom * (3.0 - 2.0 * nDom);",
+                    "if (abs(nSide) > 0.5) {",
+                    "  vec3 nAx = normalize(aPinnaAxis + vec3(0.0, 0.0, 0.0001));",
+                    "  vec3 nOut = vec3(nAx.z, 0.0, -nAx.x) * nSide;",
+                    "  float nLat0 = dot(objectNormal, nOut);",
+                    "  float nFwd0 = dot(objectNormal, nAx);",
+                    "  float nUp0  = objectNormal.y;",
+                    "  float nInRot = nEase * 0.24;",
+                    "  float nCa = cos(nInRot), nSa = sin(nInRot);",
+                    "  float nLat1 = nLat0 * nCa - nFwd0 * nSa;",
+                    "  float nFwd1 = nLat0 * nSa + nFwd0 * nCa;",
+                    "  float nAng = nEase * 1.38;",
+                    "  float nCf = cos(nAng), nSf = sin(nAng);",
+                    "  float nLat2 = nLat1 * nCf - nUp0 * nSf;",
+                    "  float nUp2  = nLat1 * nSf + nUp0 * nCf;",
+                    "  objectNormal = normalize(nOut * nLat2 + vec3(0.0, nUp2, 0.0) + nAx * nFwd1);",
+                    "}"
+                  ].join("\n")
+                )
+                .replace(
+                  "#include <begin_vertex>",
+                  [
+                    "#include <begin_vertex>",
+                    "float sideSign = aFoldMeta.x;",
+                    "float pairT = aFoldMeta.y;",
+                    "float pIdx = aFoldMeta.z;",
+                    "float pFold = getPinnaVal(uPinnaFold, pIdx);",
+                    "float pOrig = getPinnaVal(uPinnaOrigin, pIdx);",
+                    "float pWave = getPinnaVal(uPinnaWave, pIdx);",
+                    "float distFromTouch = abs(pairT - pOrig);",
+                    "float domino = clamp(pFold * (1.0 + pWave * 0.96) - distFromTouch * pWave, 0.0, 1.0);",
+                    "float easedFold = domino * domino * (3.0 - 2.0 * domino);",
+                    "vPairFold = easedFold;",
+                    "vIsRib = abs(sideSign) < 0.5 ? 1.0 : 0.0;",
+                    "vLeafLocal = aLeafLocal;",
+                    "if (abs(sideSign) > 0.5) {",
+                    "  // Exact rigid SO(3) rotation around each leaflet's basal pulvinule hinge (ZERO shear or sawtooth distortion when folded!):",
+                    "  vec3 pAxis = normalize(aPinnaAxis + vec3(0.0, 0.0, 0.0001));",
+                    "  vec3 pOut = vec3(pAxis.z, 0.0, -pAxis.x) * sideSign;",
+                    "  vec3 rel = transformed - aHingePos;",
+                    "  float lat0 = dot(rel, pOut);",
+                    "  float fwd0 = dot(rel, pAxis);",
+                    "  float up0  = rel.y;",
+                    "  float inRot = easedFold * 0.24;",
+                    "  float ca = cos(inRot), sa = sin(inRot);",
+                    "  float lat1 = lat0 * ca - fwd0 * sa;",
+                    "  float fwd1 = lat0 * sa + fwd0 * ca;",
+                    "  float foldAng = easedFold * 1.38;",
+                    "  float cf = cos(foldAng), sf = sin(foldAng);",
+                    "  float lat2 = lat1 * cf - up0 * sf;",
+                    "  float up2  = lat1 * sf + up0 * cf;",
+                    "  transformed = aHingePos + pOut * lat2 + vec3(0.0, up2, 0.0) + pAxis * fwd1;",
+                    "}",
+                    "transformed.y += sin(uTime * 2.1 + pairT * 4.8 + pIdx) * 0.0016 * (1.0 - easedFold * 0.75) * pairT;"
+                  ].join("\n")
+                );
+
+              shader.fragmentShader = shader.fragmentShader
+                .replace(
+                  "#include <common>",
+                  [
+                    "#include <common>",
+                    "uniform float uLeafWet;",
+                    "varying float vPairFold;",
+                    "varying float vIsRib;",
+                    "varying vec2 vLeafLocal;"
+                  ].join("\n")
+                )
+                .replace(
+                  "#include <color_fragment>",
+                  [
+                    "#include <color_fragment>",
+                    "if (vIsRib > 0.5) {",
+                    "  diffuseColor.rgb = mix(vec3(0.28, 0.25, 0.16), vec3(0.36, 0.34, 0.21), vLeafLocal.y);",
+                    "} else {",
+                    "  float across = abs(vLeafLocal.x);",
+                    "  float along = vLeafLocal.y;",
+                    "  // Delicate central midvein, warm basal pulvinule joint, and soft natural blade shading across each rounded oblong leaflet:",
+                    "  float midVein = (1.0 - smoothstep(0.0, 0.14, across)) * (1.0 - smoothstep(0.18, 0.88, along));",
+                    "  float pulvinule = 1.0 - smoothstep(0.0, 0.10, along);",
+                    "  vec3 topGreen = mix(vec3(0.90, 1.04, 0.82), vec3(0.98, 1.12, 0.88), smoothstep(0.25, 0.95, across) * 0.55 + along * 0.25);",
+                    "  topGreen = mix(topGreen, vec3(1.03, 1.14, 0.86), midVein * 0.32);",
+                    "  vec3 undersideSage = mix(vec3(0.74, 0.81, 0.65), vec3(0.82, 0.88, 0.72), midVein * 0.35);",
+                    "  if (!gl_FrontFacing) {",
+                    "    diffuseColor.rgb *= mix(vec3(0.84, 0.92, 0.76), undersideSage, vPairFold);",
+                    "  } else {",
+                    "    diffuseColor.rgb *= mix(topGreen, vec3(0.80, 0.88, 0.70), vPairFold * 0.50);",
+                    "  }",
+                    "  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.30, 0.19), pulvinule * 0.45);",
+                    "}"
+                  ].join("\n")
+                )
+                .replace(
+                  "#include <roughnessmap_fragment>",
+                  [
+                    "#include <roughnessmap_fragment>",
+                    "roughnessFactor = clamp(mix(roughnessFactor, 0.32, uLeafWet * 0.50), 0.26, 0.90);"
+                  ].join("\n")
+                );
+            };
+            return mat;
+          }
+
+          const MIMOSA_TEMPERAMENTS = {
+            sprinter: { closeSpeed: 3.65, openSpeed: 0.420, delayBase: 0.005, sleepBase: 3.4,  wave: 0.48, nod: 0.115 },
+            lively:   { closeSpeed: 1.85, openSpeed: 0.210, delayBase: 0.035, sleepBase: 6.2,  wave: 0.84, nod: 0.095 },
+            hesitant: { closeSpeed: 0.95, openSpeed: 0.122, delayBase: 0.210, sleepBase: 9.6,  wave: 1.14, nod: 0.085 },
+            sleepy:   { closeSpeed: 0.54, openSpeed: 0.074, delayBase: 0.135, sleepBase: 13.8, wave: 1.30, nod: 0.110 }
+          };
+
+          function spawnAiryMimosaBed(patchIdx, centerX, centerZ, bedRx, bedRz, frondSpecs) {
+            const centerY = getTopSoilSurfaceY(centerX, centerZ);
+
+            const patchRecord = {
+              patchIdx: patchIdx,
+              centerX: centerX,
+              centerY: centerY,
+              centerZ: centerZ,
+              bedRx: bedRx,
+              bedRz: bedRz,
+              fronds: []
+            };
+            mimosaPatches.push(patchRecord);
+
+            // Upright 3D Main-View Tap Cushion (`mimosa_far_target`) for effortless 1-tap zoom-in from the full Kalo view
+            const farCushionGeo = new THREE.SphereGeometry(1.0, 12, 8);
+            farCushionGeo.scale(bedRx * 1.18, 0.145, bedRz * 1.24);
+            const farCushionMesh = new THREE.Mesh(farCushionGeo, hitClearMat);
+            farCushionMesh.position.set(centerX, centerY + 0.105, centerZ + 0.02);
+            farCushionMesh.userData = { kind: "mimosa_far_target", stage: null, patchIdx: patchIdx, patchObj: patchRecord };
+            scene.add(farCushionMesh);
+            interactiveMeshes.push(farCushionMesh);
+
+            // Contoured invisible bed collider for continuous finger-brushing up close
+            const bedHitGeo = new THREE.PlaneGeometry(bedRx * 2.55, bedRz * 2.55, 10, 10);
+            bedHitGeo.rotateX(-Math.PI * 0.5);
+            const bp = bedHitGeo.attributes.position;
+            for (let i = 0; i < bp.count; i++) {
+              const lx = bp.getX(i), lz = bp.getZ(i);
+              const wx = centerX + lx, wz = centerZ + lz;
+              const dome = Math.max(0.0, 1.0 - Math.hypot(lx / (bedRx * 1.3), lz / (bedRz * 1.3))) * 0.095;
+              bp.setY(i, getTopSoilSurfaceY(wx, wz) + 0.065 + dome);
+            }
+            bedHitGeo.computeVertexNormals();
+            bedHitGeo.computeBoundingSphere();
+            const bedHitMesh = new THREE.Mesh(bedHitGeo, hitClearMat);
+            bedHitMesh.position.set(centerX, 0, centerZ);
+            scene.add(bedHitMesh);
+
+            const bedTag = { kind: "mimosa_bed", stage: null, patchIdx: patchIdx, patchObj: patchRecord };
+            bedHitMesh.userData = bedTag;
+            interactiveMeshes.push(bedHitMesh);
+            mimosaCloseHitMeshes.push(bedHitMesh);
+
+            const tintChoices = [0x88cc56, 0x7ec24d, 0x94d660, 0x78ba48];
+            const pinnaQuirkMults = [0.82, 1.18, 0.91, 1.26];
+            const pinnaSleepQuirks = [1.16, 0.84, 1.24, 0.78];
+
+            for (let i = 0; i < frondSpecs.length; i++) {
+              const fs = frondSpecs[i];
+              const wx = centerX + fs.dx;
+              const wz = centerZ + fs.dz;
+              const wy = getTopSoilSurfaceY(wx, wz) - 0.005;
+
+              const basePivot = new THREE.Group();
+              basePivot.position.set(wx, wy, wz);
+              basePivot.rotation.y = fs.yaw;
+              scene.add(basePivot);
+
+              const petioleGroup = new THREE.Group();
+              const baseTilt = fs.tilt || 0.28;
+              petioleGroup.rotation.x = baseTilt;
+              basePivot.add(petioleGroup);
+
+              const stemLen = fs.stemLen || 0.115;
+              const petCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, stemLen * 0.58, stemLen * 0.18),
+                new THREE.Vector3(0, stemLen * 0.96, stemLen * 0.40)
+              ]);
+              const petMesh = new THREE.Mesh(new THREE.TubeGeometry(petCurve, 6, 0.0021, 5, false), mimosaStemMat);
+              petMesh.receiveShadow = true;
+              petioleGroup.add(petMesh);
+
+              const headPivot = new THREE.Group();
+              headPivot.position.set(0, stemLen * 0.96, stemLen * 0.40);
+              headPivot.rotation.x = -baseTilt * 0.85 + 0.10;
+              petioleGroup.add(headPivot);
+
+              // Neat botanical crown pulvinus hub joining the 4 pinnae cleanly to the petiole tip
+              const crownHub = new THREE.Mesh(crownPulvinusGeo, mimosaStemMat);
+              crownHub.scale.set(1.0, 0.72, 1.05);
+              headPivot.add(crownHub);
+
+              const nPin = fs.nPin || 4;
+              const fanJit = ((i % 3) - 1) * 0.03;
+              const pAngles = nPin === 2
+                ? [-0.36 + fanJit * 0.5, 0.36 + fanJit * 0.5]
+                : [-0.74 + fanJit, -0.25 + fanJit * 0.4, 0.25 + fanJit * 0.4, 0.74 + fanJit];
+
+              const tempProfile = MIMOSA_TEMPERAMENTS[fs.temp] || MIMOSA_TEMPERAMENTS.lively;
+              const perPinClose = [0, 0, 0, 0];
+              const perPinOpen  = [0, 0, 0, 0];
+              const perPinDelay = [0, 0, 0, 0];
+              const perPinSleep = [0, 0, 0, 0];
+              const perPinWave  = [1, 1, 1, 1];
+              for (let p = 0; p < 4; p++) {
+                const qIdx = (i + p) % 4;
+                perPinClose[p] = tempProfile.closeSpeed * pinnaQuirkMults[qIdx];
+                perPinOpen[p]  = tempProfile.openSpeed * pinnaQuirkMults[(qIdx + 1) % 4];
+                perPinDelay[p] = tempProfile.delayBase + ((p + i) % 3) * 0.022;
+                perPinSleep[p] = tempProfile.sleepBase * pinnaSleepQuirks[qIdx];
+                perPinWave[p]  = Math.max(0.38, Math.min(1.42, tempProfile.wave * (2.0 - pinnaQuirkMults[qIdx]) * 0.96));
+              }
+
+              const mUniforms = {
+                uPinnaFold:   { value: new THREE.Vector4(0, 0, 0, 0) },
+                uPinnaOrigin: { value: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) },
+                uPinnaWave:   { value: new THREE.Vector4(perPinWave[0], perPinWave[1], perPinWave[2], perPinWave[3]) },
+                uTime:        { value: 0.0 },
+                uLeafWet:     { value: 0.35 }
+              };
+              const pLen = fs.pinnaLen || 0.150;
+              const headGeo = buildMimosaPinnaHeadGeo(pAngles, pLen, 15);
+              const headMat = createMimosaLocalizedFoldMaterial(mUniforms, tintChoices[i % tintChoices.length]);
+              const headMesh = new THREE.Mesh(headGeo, headMat);
+              headMesh.castShadow = false;
+              headMesh.receiveShadow = true;
+              headPivot.add(headMesh);
+
+              const frondObj = {
+                patchIdx: patchIdx,
+                patchObj: patchRecord,
+                temperament: fs.temp || "lively",
+                nodScale: tempProfile.nod,
+                basePivot: basePivot,
+                petioleGroup: petioleGroup,
+                headPivot: headPivot,
+                headMesh: headMesh,
+                baseYaw: fs.yaw,
+                baseTilt: baseTilt,
+                pinnaLen: pLen,
+                pinnaCount: nPin,
+                pinnaAngles: pAngles,
+                phase: i * 0.95 + patchIdx,
+                uniforms: mUniforms,
+                pinnaFolds:      [0, 0, 0, 0],
+                pinnaTargets:    [0, 0, 0, 0],
+                pinnaOrigins:    [0.5, 0.5, 0.5, 0.5],
+                pinnaDelays:     [0, 0, 0, 0],
+                pinnaSleeps:     [0, 0, 0, 0],
+                pinnaBaseClose:  perPinClose,
+                pinnaBaseOpen:   perPinOpen,
+                pinnaBaseDelay:  perPinDelay,
+                pinnaBaseSleep:  perPinSleep,
+                pinnaCurClose:   perPinClose.slice(),
+                pinnaCurOpen:    perPinOpen.slice(),
+                droop: 0.0,
+                droopVel: 0.0,
+                swayVel: 0.0,
+                swayOff: 0.0
+              };
+
+              const fTag = { kind: "mimosa_grass", stage: null, patchIdx: patchIdx, patchObj: patchRecord, mimosaObj: frondObj };
+              headMesh.userData = fTag;
+              petMesh.userData = fTag;
+              interactiveMeshes.push(headMesh);
+              mimosaCloseHitMeshes.push(headMesh);
+              patchRecord.fronds.push(frondObj);
+              mimosaFronds.push(frondObj);
+            }
+          }
+
+          // Patch 1 (-0.62, 0.34): 11 airy, well-spaced fronds (~15-17 cm apart) with silky rounded-oblong leaflets & living personalities
+          spawnAiryMimosaBed(1, -0.62, 0.34, 0.35, 0.27, [
+            { dx: -0.03, dz:  0.01, yaw:  0.16, tilt: 0.25, stemLen: 0.124, pinnaLen: 0.158, nPin: 4, temp: "lively"   },
+            { dx:  0.17, dz: -0.02, yaw: -0.44, tilt: 0.27, stemLen: 0.118, pinnaLen: 0.152, nPin: 4, temp: "sprinter" },
+            { dx: -0.20, dz: -0.03, yaw:  0.58, tilt: 0.28, stemLen: 0.116, pinnaLen: 0.152, nPin: 4, temp: "hesitant" },
+            { dx: -0.12, dz:  0.17, yaw:  0.22, tilt: 0.33, stemLen: 0.102, pinnaLen: 0.146, nPin: 4, temp: "sprinter" },
+            { dx:  0.12, dz:  0.18, yaw: -0.24, tilt: 0.34, stemLen: 0.100, pinnaLen: 0.144, nPin: 4, temp: "sleepy"   },
+            { dx: -0.02, dz: -0.18, yaw: -0.08, tilt: 0.22, stemLen: 0.132, pinnaLen: 0.156, nPin: 4, temp: "sleepy"   },
+            { dx:  0.20, dz: -0.18, yaw: -0.62, tilt: 0.24, stemLen: 0.124, pinnaLen: 0.148, nPin: 4, temp: "lively"   },
+            { dx: -0.22, dz: -0.18, yaw:  0.76, tilt: 0.24, stemLen: 0.124, pinnaLen: 0.148, nPin: 4, temp: "sprinter" },
+            { dx: -0.32, dz:  0.09, yaw:  1.06, tilt: 0.34, stemLen: 0.096, pinnaLen: 0.136, nPin: 2, temp: "hesitant" },
+            { dx:  0.32, dz:  0.08, yaw: -1.02, tilt: 0.34, stemLen: 0.098, pinnaLen: 0.138, nPin: 4, temp: "hesitant" },
+            { dx:  0.27, dz:  0.22, yaw: -0.40, tilt: 0.36, stemLen: 0.090, pinnaLen: 0.132, nPin: 2, temp: "sprinter" }
+          ]);
+
+          // Patch 2 (0.40, 0.26): 7 airy, well-spaced fronds (~13-16 cm apart) with silky rounded-oblong leaflets & living personalities
+          spawnAiryMimosaBed(2, 0.40, 0.26, 0.27, 0.22, [
+            { dx: -0.01, dz:  0.02, yaw: -0.10, tilt: 0.26, stemLen: 0.118, pinnaLen: 0.154, nPin: 4, temp: "sprinter" },
+            { dx: -0.18, dz:  0.05, yaw:  0.56, tilt: 0.30, stemLen: 0.110, pinnaLen: 0.146, nPin: 4, temp: "hesitant" },
+            { dx:  0.17, dz:  0.04, yaw: -0.54, tilt: 0.30, stemLen: 0.110, pinnaLen: 0.146, nPin: 4, temp: "sleepy"   },
+            { dx: -0.10, dz:  0.17, yaw:  0.18, tilt: 0.34, stemLen: 0.096, pinnaLen: 0.138, nPin: 4, temp: "lively"   },
+            { dx:  0.12, dz:  0.16, yaw: -0.26, tilt: 0.34, stemLen: 0.094, pinnaLen: 0.136, nPin: 2, temp: "sprinter" },
+            { dx: -0.13, dz: -0.14, yaw:  0.38, tilt: 0.22, stemLen: 0.124, pinnaLen: 0.148, nPin: 4, temp: "sleepy"   },
+            { dx:  0.14, dz: -0.14, yaw: -0.36, tilt: 0.22, stemLen: 0.124, pinnaLen: 0.148, nPin: 4, temp: "lively"   }
+          ]);
+        })();
+
+        // 2C. DAINTY DARK-EMERALD HAWAIIAN ʻIHI (OXALIS) WOOD-SORREL SHAMROCK TUFTS ON THE DARK TOPSOIL (ZERO WHITE BLOBS!)
+        (function buildSparseTouchableDirtSprouts() {
+          const hitClearMat = new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false,
+            colorWrite: false
+          });
+          // Uses sRGB-calibrated `leafPbr.map` in the exact same lush rainforest-emerald tonal range as Kalo & sensitive grass!
+          const sproutLeafMat = new THREE.MeshStandardMaterial({
+            map: leafPbr.map,
+            color: 0x4f8d2f,
+            emissive: new THREE.Color(0x030802),
+            emissiveIntensity: 0.04,
+            roughness: 0.60,
+            metalness: 0.01,
+            side: THREE.DoubleSide,
+            envMapIntensity: 0.24
+          });
+          const sproutStemMat = new THREE.MeshStandardMaterial({
+            color: 0x261d15,
+            roughness: 0.88,
+            metalness: 0.01,
+            envMapIntensity: 0.08
+          });
+
+          function buildDaintyCloverHeartGeo(sz) {
+            const g = new THREE.PlaneGeometry(sz, sz, 7, 7);
+            const pos = g.attributes.position;
+            const uv = g.attributes.uv;
+            for (let i = 0; i < pos.count; i++) {
+              const u = uv.getX(i), v = uv.getY(i);
+              const su = (u - 0.5) * 2.0;
+              const widthEnv = Math.sin(Math.pow(v, 0.50) * Math.PI * 0.94);
+              const notch = Math.exp(-su * su * 8.2) * Math.pow(v, 2.4) * 0.34;
+              const lx = su * sz * 0.60 * widthEnv;
+              const lz = (v - notch) * sz;
+              const vFold = Math.abs(su) * sz * 0.14 * v - v * v * sz * 0.08;
+              pos.setXYZ(i, lx, vFold, lz);
+              // Map central vein of leafPbr onto each heart leaflet's central crease!
+              uv.setXY(i, 0.36 + u * 0.28, 0.22 + v * 0.34);
+            }
+            g.computeVertexNormals();
+            return g;
+          }
+
+          const daintyHeartGeo = buildDaintyCloverHeartGeo(0.028);
+
+          function spawnLowIhiRosette(wx, wz, scaleVal, phaseVal) {
+            const wy = getTopSoilSurfaceY(wx, wz) - 0.003;
+            const pivot = new THREE.Group();
+            pivot.position.set(wx, wy, wz);
+            scene.add(pivot);
+
+            for (let s = 0; s < 3; s++) {
+              const ang = (s / 3) * Math.PI * 2.0 + phaseVal;
+              const h = (0.026 + (s % 2) * 0.011) * scaleVal;
+              const ox = Math.cos(ang) * 0.024 * scaleVal;
+              const oz = Math.sin(ang) * 0.020 * scaleVal;
+              const stCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(ox * 0.55, h * 0.66, oz * 0.55),
+                new THREE.Vector3(ox, h, oz)
+              ]);
+              const stM = new THREE.Mesh(new THREE.TubeGeometry(stCurve, 5, 0.0012 * scaleVal, 4, false), sproutStemMat);
+              pivot.add(stM);
+
+              const crown = new THREE.Group();
+              crown.position.set(ox, h, oz);
+              crown.rotation.y = ang * 0.30;
+              crown.rotation.x = 0.36;
+              pivot.add(crown);
+              for (let lf = 0; lf < 3; lf++) {
+                const lm = new THREE.Mesh(daintyHeartGeo, sproutLeafMat);
+                lm.scale.setScalar(scaleVal * (0.88 + 0.12 * (s % 2)));
+                lm.rotation.y = (lf / 3) * Math.PI * 2.0;
+                lm.rotation.x = 0.10;
+                lm.receiveShadow = true;
+                crown.add(lm);
+              }
+            }
+
+            const hitBall = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), hitClearMat);
+            hitBall.position.set(0, 0.036 * scaleVal, 0);
+            pivot.add(hitBall);
+
+            const spObj = { pivot: pivot, baseY: wy, hopY: 0, hopVel: 0, angX: 0, angZ: 0, velX: 0, velZ: 0, phase: phaseVal };
+            hitBall.userData = { kind: "dirt_sprout", stage: null, sproutObj: spObj };
+            interactiveMeshes.push(hitBall);
+            dirtTinySprouts.push(spObj);
+          }
+
+          // Sparse, subtle touchable greenery nestled naturally on the dark topsoil clear of dirt-dive paths!
+          spawnLowIhiRosette(-1.02, 1.08, 1.02, 0.5);
+          spawnLowIhiRosette(-0.48, 1.12, 0.96, 1.7);
+          spawnLowIhiRosette( 0.36, 1.10, 1.00, 2.6);
+        })();
+
 
         const pebbleMat = new THREE.MeshStandardMaterial({
           map: soilRawPbr.map, normalMap: soilRawPbr.normalMap,
@@ -6979,9 +7707,9 @@
       /* =========================================================================
        * 11. SOIL CRUMBS & WATER SPLASH RIPPLES
        * ========================================================================= */
-      const crumbGeo = new THREE.DodecahedronGeometry(0.022, 0);
-      const crumbDryMat = new THREE.MeshStandardMaterial({ color: 0x5d4838, roughness: 0.94 });
-      const crumbWetMat = new THREE.MeshStandardMaterial({ color: 0x19120e, roughness: 0.12 });
+      const crumbGeo = new THREE.DodecahedronGeometry(0.010, 0);
+      const crumbDryMat = new THREE.MeshStandardMaterial({ color: 0x17110d, roughness: 0.98, metalness: 0.0, envMapIntensity: 0.05 });
+      const crumbWetMat = new THREE.MeshStandardMaterial({ color: 0x100b08, roughness: 0.93, metalness: 0.0, envMapIntensity: 0.06 });
 
       function spawnSoilParticles(worldPt, wetness, count) {
         const isWet = wetness > 0.45;
@@ -7129,6 +7857,7 @@
 
       const hubRoomState = {
         creatorPreviewKey: "1",
+        hubPin: "1234",
         viewMode: "creator",
         apps: {
           playrug:  { url: "https://playrug.alongwithyou.app",  paused: false, hiddenProps: [], purchasesPaused: false, allComicsPaused: false, pausedArtStyles: [], specialOn: false, bannerText: "" },
@@ -7145,6 +7874,9 @@
           if (!parsed || typeof parsed !== "object") return;
           if (typeof parsed.creatorPreviewKey === "string" && parsed.creatorPreviewKey) {
             hubRoomState.creatorPreviewKey = parsed.creatorPreviewKey;
+          }
+          if (typeof parsed.hubPin === "string" && parsed.hubPin.trim()) {
+            hubRoomState.hubPin = parsed.hubPin.trim();
           }
           if (parsed.viewMode === "public" || parsed.viewMode === "creator") {
             hubRoomState.viewMode = parsed.viewMode;
@@ -7229,7 +7961,11 @@
           : [LAUNCH_ORIGIN + "/api/admin/dashboard"];
         for (let i = 0; i < endpoints.length; i++) {
           try {
-            const resp = await fetch(endpoints[i], { method: "GET", cache: "no-store" });
+            const resp = await fetch(endpoints[i], {
+              method: "GET",
+              cache: "no-store",
+              headers: { "X-Hub-Pin": hubRoomState.hubPin || "1234" }
+            });
             if (!resp.ok) continue;
             const data = await resp.json();
             if (!data || !data.ok) continue;
@@ -7262,11 +7998,23 @@
           : [LAUNCH_ORIGIN + "/api/admin/hidden-props"];
         for (let i = 0; i < endpoints.length; i++) {
           try {
-            const r = await fetch(endpoints[i], {
+            let r = await fetch(endpoints[i], {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin || "1234" },
               body: payload
             });
+            if (r.status === 401 && i === 0) {
+              const entered = window.prompt("Enter your Launch Hub Creator PIN to sync room toggles:");
+              if (entered && entered.trim()) {
+                hubRoomState.hubPin = entered.trim();
+                persistCachedHubRoomState();
+                r = await fetch(endpoints[i], {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin },
+                  body: payload
+                });
+              }
+            }
             if (r.ok) return true;
           } catch (_e) {}
         }
@@ -7281,6 +8029,9 @@
           config: {
             url: appCfg.url,
             paused: Boolean(appCfg.paused),
+            purchasesPaused: Boolean(appCfg.purchasesPaused),
+            allComicsPaused: Boolean(appCfg.allComicsPaused),
+            pausedArtStyles: Array.isArray(appCfg.pausedArtStyles) ? appCfg.pausedArtStyles : [],
             crossLinks: appCfg.crossLinks !== false,
             specialOn: Boolean(appCfg.specialOn),
             bannerText: String(appCfg.bannerText || ""),
@@ -7293,11 +8044,23 @@
           : [LAUNCH_ORIGIN + "/api/admin/config"];
         for (let i = 0; i < endpoints.length; i++) {
           try {
-            const r = await fetch(endpoints[i], {
+            let r = await fetch(endpoints[i], {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin || "1234" },
               body: payload
             });
+            if (r.status === 401 && i === 0) {
+              const entered = window.prompt("Enter your Launch Hub Creator PIN to sync room toggles:");
+              if (entered && entered.trim()) {
+                hubRoomState.hubPin = entered.trim();
+                persistCachedHubRoomState();
+                r = await fetch(endpoints[i], {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", "X-Hub-Pin": hubRoomState.hubPin },
+                  body: payload
+                });
+              }
+            }
             if (r.ok) return true;
           } catch (_e) {}
         }
@@ -7312,7 +8075,7 @@
         const slashNormalized = (rawUrl.indexOf("http") === 0 && rawUrl.replace(/^https?:\/\/[^/]+/, "") === "")
           ? (rawUrl + "/")
           : rawUrl;
-        return slashNormalized + sep + "hub_creator=" + key + "&hub_view=" + vm;
+        return slashNormalized + sep + "hub_creator=" + key + "&hub_view=" + vm + "&notour=1";
       }
 
       window.addEventListener("message", function (ev) {
@@ -7427,9 +8190,195 @@
         liveAppFrame.src = buildCreatorRoomUrl(targetCfg.url, targetCfg.hubAppId);
       }
 
+      const tmpMimosaBase = new THREE.Vector3();
+      const tmpMimosaTip = new THREE.Vector3();
+      const tmpMimosaSeg = new THREE.Vector3();
+      const tmpMimosaToPt = new THREE.Vector3();
+      const tmpRayPt = new THREE.Vector3();
+      const tmpSegPt = new THREE.Vector3();
+
+      function computeMimosaClosePose(patchObj, aspectVal) {
+        const aspect = Math.max(0.36, aspectVal);
+        const bedScale = Math.max(0.78, patchObj.bedRx / 0.35);
+        const halfSpan = 0.47 * bedScale;
+        const reqMacroHt = Math.max(Math.tan((43.0 * Math.PI) / 360), halfSpan / aspect);
+        mimosaZoomState.macroFov = Math.min(72.0, (2.0 * Math.atan(reqMacroHt) * 180.0) / Math.PI);
+        const tanHalfY = Math.tan((mimosaZoomState.macroFov * Math.PI) / 360);
+        const tanHalfX = tanHalfY * aspect;
+        const ty = 0.05, tz = 0.04;
+        const dy = 0.81 * bedScale, dz = 0.56 * bedScale;
+        const baseDist = Math.hypot(dy - ty, dz - tz);
+        const neededDist = halfSpan / Math.max(0.18, tanHalfX);
+        const sc = Math.max(1.0, neededDist / baseDist);
+        // Natural ~56° 3/4 kneeling-in-the-garden perspective (v19 3D depth restored while keeping elder_left_lau & fern bases 100% outside the lens!)
+        mimosaZoomState.camTarget.set(patchObj.centerX, patchObj.centerY + ty, patchObj.centerZ + tz);
+        mimosaZoomState.camPos.set(
+          patchObj.centerX,
+          patchObj.centerY + ty + (dy - ty) * sc,
+          patchObj.centerZ + tz + (dz - tz) * sc
+        );
+      }
+
+      function enterMimosaCloseZoom(patchObj) {
+        if (!patchObj || portalState.phase !== "idle") return;
+        mimosaZoomState.active = true;
+        mimosaZoomState.patchIdx = patchObj.patchIdx;
+        mimosaZoomState.zoom = 1.0;
+        mimosaZoomState.targetZoom = 1.0;
+        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        computeMimosaClosePose(patchObj, aspect);
+        if (mimosaReturnWrap) mimosaReturnWrap.classList.add("revealed");
+        Sound.softFoliageWhisper(0.10);
+      }
+
+      function exitMimosaCloseZoom() {
+        if (!mimosaZoomState.active) return;
+        mimosaZoomState.active = false;
+        mimosaZoomState.zoom = 1.0;
+        mimosaZoomState.targetZoom = 1.0;
+        if (mimosaReturnWrap) mimosaReturnWrap.classList.remove("revealed");
+      }
+
+      if (mimosaLeafReturnBtn) {
+        const onMimosaOut = function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          exitMimosaCloseZoom();
+        };
+        mimosaLeafReturnBtn.addEventListener("pointerdown", onMimosaOut);
+        mimosaLeafReturnBtn.addEventListener("click", onMimosaOut);
+      }
+
+      function stimulateMimosaPinna(mf, p, projT, isInitialTap) {
+        const wasMostlyOpen = mf.pinnaFolds[p] < 0.28 && mf.pinnaTargets[p] < 0.5;
+        if (mf.pinnaFolds[p] < 0.28) {
+          mf.pinnaOrigins[p] = Math.max(0.06, Math.min(0.94, projT));
+        }
+        // Per-touch organic mood jitter around this pinna's innate personality
+        const closeMood = 0.84 + Math.random() * 0.34;
+        const openMood  = 0.82 + Math.random() * 0.38;
+        const sleepMood = 0.85 + Math.random() * 0.32;
+        mf.pinnaCurClose[p] = mf.pinnaBaseClose[p] * closeMood;
+        mf.pinnaCurOpen[p]  = mf.pinnaBaseOpen[p] * openMood;
+        if (wasMostlyOpen) {
+          mf.pinnaDelays[p] = mf.pinnaBaseDelay[p] * (0.75 + Math.random() * 0.55);
+        }
+        mf.pinnaTargets[p] = 1.0;
+        mf.pinnaSleeps[p]  = Math.max(mf.pinnaSleeps[p], mf.pinnaBaseSleep[p] * sleepMood);
+
+        const jumpiness = mf.temperament === "sprinter" ? 1.35 : (mf.temperament === "sleepy" ? 0.65 : 0.95);
+        mf.droopVel += (isInitialTap ? 0.44 : 0.18) * jumpiness;
+        mf.swayVel  += (Math.random() - 0.5) * (isInitialTap ? 0.26 : 0.11) * jumpiness;
+
+        // Occasional sympathetic crown-pulvinus whisper to ONE untouched neighboring pinna (bashful half-squint or delayed slow curl!)
+        const nPin = mf.pinnaCount || mf.pinnaAngles.length;
+        if (wasMostlyOpen && nPin >= 2 && Math.random() < 0.38) {
+          const dir = (p === 0) ? 1 : (p === nPin - 1 ? -1 : (Math.random() < 0.5 ? -1 : 1));
+          const np = p + dir;
+          if (np >= 0 && np < nPin && mf.pinnaTargets[np] < 0.25 && mf.pinnaFolds[np] < 0.22) {
+            mf.pinnaOrigins[np]  = 0.08 + Math.random() * 0.14; // signal travels up from the crown pulvinus!
+            mf.pinnaDelays[np]   = mf.pinnaDelays[p] + 0.22 + Math.random() * 0.28;
+            mf.pinnaCurClose[np] = mf.pinnaBaseClose[np] * (0.52 + Math.random() * 0.24);
+            mf.pinnaCurOpen[np]  = mf.pinnaBaseOpen[np] * (0.85 + Math.random() * 0.30);
+            const shyHalfSquint  = Math.random() < 0.52;
+            mf.pinnaTargets[np]  = shyHalfSquint ? (0.54 + Math.random() * 0.26) : 1.0;
+            mf.pinnaSleeps[np]   = mf.pinnaBaseSleep[np] * (shyHalfSquint ? 0.62 : 0.88);
+          }
+        }
+      }
+
+      // Exact 3D ray-to-pinna-segment distance: ZERO height-parallax misses regardless of camera angle or stem nod!
+      function touchMimosaByScreenRay(cx, cy, isInitialTap) {
+        ndc.x = (cx / Math.max(1, window.innerWidth)) * 2 - 1;
+        ndc.y = -(cy / Math.max(1, window.innerHeight)) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const ray = raycaster.ray;
+        const touchRadius = isInitialTap ? 0.044 : 0.038;
+        let closedAny = false;
+        let minPinnaDist = 999.0;
+
+        for (let i = 0; i < mimosaFronds.length; i++) {
+          const mf = mimosaFronds[i];
+          if (mimosaZoomState.active && mf.patchIdx !== mimosaZoomState.patchIdx) continue;
+          mf.headPivot.updateMatrixWorld();
+          tmpMimosaBase.set(0, 0, 0).applyMatrix4(mf.headPivot.matrixWorld);
+
+          const nPin = mf.pinnaCount || mf.pinnaAngles.length;
+          for (let p = 0; p < nPin; p++) {
+            const ang = mf.pinnaAngles[p];
+            const isOuter = (nPin >= 4 && (p === 0 || p === nPin - 1));
+            const pLen = mf.pinnaLen * (isOuter ? 0.86 : 1.0);
+            tmpMimosaTip.set(Math.sin(ang) * pLen, 0.008, Math.cos(ang) * pLen).applyMatrix4(mf.headPivot.matrixWorld);
+
+            const distSq = ray.distanceSqToSegment(tmpMimosaBase, tmpMimosaTip, tmpRayPt, tmpSegPt);
+            const dist = Math.sqrt(distSq);
+            if (dist < minPinnaDist) minPinnaDist = dist;
+
+            if (dist <= touchRadius) {
+              tmpMimosaSeg.subVectors(tmpMimosaTip, tmpMimosaBase);
+              const segLenSq = Math.max(0.000001, tmpMimosaSeg.lengthSq());
+              const projT = Math.max(0.0, Math.min(1.0, tmpMimosaToPt.subVectors(tmpSegPt, tmpMimosaBase).dot(tmpMimosaSeg) / segLenSq));
+              stimulateMimosaPinna(mf, p, projT, isInitialTap);
+              closedAny = true;
+            }
+          }
+        }
+
+        if (closedAny) {
+          Sound.softFoliageWhisper(isInitialTap ? 0.13 : 0.08);
+        }
+        return { closedAny: closedAny, minPinnaDist: minPinnaDist };
+      }
+
+      function touchMimosaAtWorldPoint(worldPt, isInitialTap) {
+        if (!worldPt) return false;
+        const touchRadius = isInitialTap ? 0.044 : 0.038;
+        let closedAny = false;
+        for (let i = 0; i < mimosaFronds.length; i++) {
+          const mf = mimosaFronds[i];
+          mf.headPivot.updateMatrixWorld();
+          tmpMimosaBase.set(0, 0, 0).applyMatrix4(mf.headPivot.matrixWorld);
+          const coarseDx = worldPt.x - tmpMimosaBase.x;
+          const coarseDz = worldPt.z - tmpMimosaBase.z;
+          if (coarseDx * coarseDx + coarseDz * coarseDz > 0.085) continue;
+          const nPin = mf.pinnaCount || mf.pinnaAngles.length;
+          for (let p = 0; p < nPin; p++) {
+            const ang = mf.pinnaAngles[p];
+            const isOuter = (nPin >= 4 && (p === 0 || p === nPin - 1));
+            const pLen = mf.pinnaLen * (isOuter ? 0.86 : 1.0);
+            tmpMimosaTip.set(Math.sin(ang) * pLen, 0.008, Math.cos(ang) * pLen).applyMatrix4(mf.headPivot.matrixWorld);
+            const segX = tmpMimosaTip.x - tmpMimosaBase.x;
+            const segZ = tmpMimosaTip.z - tmpMimosaBase.z;
+            const segLenSqXZ = Math.max(0.000001, segX * segX + segZ * segZ);
+            const projT = Math.max(0.0, Math.min(1.0, ((worldPt.x - tmpMimosaBase.x) * segX + (worldPt.z - tmpMimosaBase.z) * segZ) / segLenSqXZ));
+            const dist = Math.hypot(worldPt.x - (tmpMimosaBase.x + segX * projT), worldPt.z - (tmpMimosaBase.z + segZ * projT));
+            if (dist <= touchRadius) {
+              stimulateMimosaPinna(mf, p, projT, isInitialTap);
+              closedAny = true;
+            }
+          }
+        }
+        if (closedAny) Sound.softFoliageWhisper(isInitialTap ? 0.13 : 0.08);
+        return closedAny;
+      }
+
+      function pickMimosaCloseSurface(cx, cy) {
+        ndc.x = (cx / Math.max(1, window.innerWidth)) * 2 - 1;
+        ndc.y = -(cy / Math.max(1, window.innerHeight)) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(mimosaCloseHitMeshes, false);
+        return hits.length ? hits[0] : null;
+      }
+
       function startDeepPortalFlight(stageName, hitPointOpt, hitObjOpt) {
         if (!stageName || !PORTAL_TARGETS[stageName] || !portalState.tunnels[stageName]) return;
         if (portalState.phase !== "idle") return;
+        exitMimosaCloseZoom();
+        mimosaZoomState.blend = 0.0;
+        if (Math.abs(camera.fov - camState.baseFov) > 0.01) {
+          camera.fov = camState.baseFov;
+          camera.updateProjectionMatrix();
+        }
 
         const targetCfg = PORTAL_TARGETS[stageName];
 
@@ -7960,12 +8909,16 @@
         raycaster.setFromCamera(ndc, camera);
         const hits = raycaster.intersectObjects(interactiveMeshes, false);
         if (!hits.length) return null;
-        // Because the ʻawapuhi shampoo ginger sits naturally tucked inside the left hāpuʻu ferns,
-        // let taps aimed at the ginger through overlapping foreground fern fronds hit `awapuhi` cleanly!
-        if (hits[0].object && hits[0].object.userData && hits[0].object.userData.kind === "rainforest_fern") {
+        const firstUd = hits[0].object && hits[0].object.userData;
+        // Always let ʻawapuhi ginger or sensitive-grass beds win when an overarching background fern quad overlaps the ray (NEVER through solid `soil_unified`!)
+        if (firstUd && (firstUd.kind === "rainforest_fern" || firstUd.kind === "rainforest_canopy")) {
           for (let i = 1; i < hits.length; i++) {
             const ud = hits[i].object && hits[i].object.userData;
-            if (ud && ud.stage === "awapuhi" && hits[i].distance - hits[0].distance < 1.15) {
+            if (!ud) continue;
+            if (ud.stage === "awapuhi" && hits[i].distance - hits[0].distance < 1.45) {
+              return hits[i];
+            }
+            if (ud.kind === "mimosa_grass" || ud.kind === "mimosa_bed" || ud.kind === "mimosa_far_target") {
               return hits[i];
             }
           }
@@ -8087,6 +9040,19 @@
           vn.velX += (vyPx * 0.016 + (isInitialTap ? 0.45 : 0));
           Sound.stemCreak(0.18 + forceMag * 0.45, false);
           Sound.fernRustle(0.11 + forceMag * 0.3, true);
+        } else if (ud.kind === "mimosa_grass" || ud.kind === "mimosa_bed" || ud.kind === "mimosa_far_target") {
+          if (mimosaZoomState.active && hit.point) {
+            touchMimosaAtWorldPoint(hit.point, isInitialTap);
+          } else if (!isInitialTap && hit.point) {
+            // Dragging across from afar also folds only the exact pinnae brushed
+            touchMimosaAtWorldPoint(hit.point, false);
+          }
+        } else if (ud.kind === "dirt_sprout" && ud.sproutObj) {
+          const sp = ud.sproutObj;
+          sp.velZ -= (vxPx * 0.075 + (isInitialTap ? (Math.random() < 0.5 ? 3.8 : -3.8) : 0.48));
+          sp.velX += (vyPx * 0.065 + (isInitialTap ? 3.1 : 0.38));
+          sp.hopVel = Math.min(0.28, (sp.hopVel || 0) + (isInitialTap ? 0.20 : 0.07));
+          Sound.softFoliageWhisper(isInitialTap ? 0.12 : (0.06 + forceMag * 0.18));
         } else if (ud.kind === "rainforest_canopy") {
           if (hit.uv) {
             rainforestBackdropUniforms.uTouchUv.value.copy(hit.uv);
@@ -8135,7 +9101,7 @@
           clearHoldTimer();
           const pts = Array.from(activePointers.values());
           pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-          pinchStartZoom = camState.targetPinchZoom;
+          pinchStartZoom = mimosaZoomState.active ? mimosaZoomState.targetZoom : camState.targetPinchZoom;
           return;
         }
 
@@ -8155,6 +9121,17 @@
             lastCornerTapTime = downTime;
           }
 
+          if (mimosaZoomState.active) {
+            const rayRes = touchMimosaByScreenRay(e.clientX, e.clientY, true);
+            const mHit = pickMimosaCloseSurface(e.clientX, e.clientY);
+            // Keep activeDragHit non-null whenever the tap is near ANY frond (`minPinnaDist < 0.105`) so tapping outer fronds never accidentally zooms out!
+            if (rayRes.closedAny || rayRes.minPinnaDist < 0.125) {
+              activeDragHit = mHit || { object: { userData: { kind: "mimosa_grass" } } };
+            } else {
+              activeDragHit = null;
+            }
+            return;
+          }
           const hit = pickScene(e.clientX, e.clientY);
           activeDragHit = hit;
           if (hit) {
@@ -8220,7 +9197,11 @@
           const pts = Array.from(activePointers.values());
           const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
           if (pinchStartDist > 12) {
-            camState.targetPinchZoom = Math.max(0.88, Math.min(2.45, pinchStartZoom * (d / pinchStartDist)));
+            if (mimosaZoomState.active) {
+              mimosaZoomState.targetZoom = Math.max(0.75, Math.min(1.65, pinchStartZoom * (d / pinchStartDist)));
+            } else {
+              camState.targetPinchZoom = Math.max(0.88, Math.min(2.45, pinchStartZoom * (d / pinchStartDist)));
+            }
           }
           return;
         }
@@ -8236,6 +9217,13 @@
           clearHoldTimer();
         }
 
+        if (mimosaZoomState.active) {
+          const rayRes = touchMimosaByScreenRay(e.clientX, e.clientY, false);
+          if (rayRes.closedAny) {
+            activeDragHit = { object: { userData: { kind: "mimosa_grass" } } };
+          }
+          return;
+        }
         const hit = pickScene(e.clientX, e.clientY);
         if (hit) {
           activeDragHit = hit;
@@ -8269,16 +9257,29 @@
             Sound.stemCreak(0.22, true);
           }
           const now = performance.now();
-          if (!draggedFar && now - downTime < 300) {
+          if (!draggedFar && now - downTime < 360) {
             const hit = activeDragHit;
-            const stg = hit && hit.object && hit.object.userData ? hit.object.userData.stage : null;
-            if (stg && lastTapStage === stg && now - lastTapTime < 360) {
-              startDeepPortalFlight(stg, hit.point ? hit.point.clone() : null, hit.object);
+            const ud = hit && hit.object && hit.object.userData ? hit.object.userData : null;
+            if (!mimosaZoomState.active && ud && (ud.kind === "mimosa_grass" || ud.kind === "mimosa_bed" || ud.kind === "mimosa_far_target") && ud.patchObj) {
+              // Effortless 1-tap on either sensitive-grass patch zooms right in up close!
+              enterMimosaCloseZoom(ud.patchObj);
+              lastTapTime = 0;
+              lastTapStage = null;
+            } else if (mimosaZoomState.active && (!ud || (ud.kind !== "mimosa_grass" && ud.kind !== "mimosa_bed"))) {
+              // Tapping outside the grass bed while zoomed in glides cleanly back out to the full Kalo view!
+              exitMimosaCloseZoom();
               lastTapTime = 0;
               lastTapStage = null;
             } else {
-              lastTapTime = now;
-              lastTapStage = stg;
+              const stg = ud ? ud.stage : null;
+              if (stg && lastTapStage === stg && now - lastTapTime < 360) {
+                startDeepPortalFlight(stg, hit.point ? hit.point.clone() : null, hit.object);
+                lastTapTime = 0;
+                lastTapStage = null;
+              } else {
+                lastTapTime = now;
+                lastTapStage = stg;
+              }
             }
           }
           primaryId = null;
@@ -8315,6 +9316,10 @@
             return;
           }
           if (portalState.phase !== "idle") return;
+          if (mimosaZoomState.active) {
+            mimosaZoomState.targetZoom = Math.max(0.75, Math.min(1.65, mimosaZoomState.targetZoom - e.deltaY * 0.0012));
+            return;
+          }
           camState.targetPinchZoom = Math.max(0.88, Math.min(2.45, camState.targetPinchZoom - e.deltaY * 0.0012));
         },
         { passive: false }
@@ -8325,7 +9330,8 @@
           Sound.unlock();
           weather.mode = Number(e.key);
         } else if (e.key === "Escape") {
-          returnFromPortalToKalo();
+          if (mimosaZoomState.active) exitMimosaCloseZoom();
+          else returnFromPortalToKalo();
         }
       });
 
@@ -8652,6 +9658,71 @@
           }
         }
 
+        // 3E. SENSITIVE GRASS (MIMOSA PUDICA) PERSONALITY-DRIVEN FOLDING, HESITATION, NAP & BASE-TO-TIP WAKING PHYSICS
+        for (let i = 0; i < mimosaFronds.length; i++) {
+          const mf = mimosaFronds[i];
+          let avgFold = 0.0;
+          const nPin = mf.pinnaCount || 4;
+          for (let p = 0; p < nPin; p++) {
+            if (mf.pinnaDelays[p] > 0) {
+              mf.pinnaDelays[p] = Math.max(0.0, mf.pinnaDelays[p] - dt);
+            } else {
+              const tgt = mf.pinnaTargets[p];
+              const cur = mf.pinnaFolds[p];
+              if (tgt > cur + 0.0005) {
+                // Smooth, steady domino-wave propagation (sprinters snap in ~0.26s; sleepy fronds ripple leaf-by-leaf over ~1.85s!)
+                const rem = tgt - cur;
+                const softLand = Math.min(1.0, 0.38 + rem * 1.35);
+                mf.pinnaFolds[p] = Math.min(tgt, cur + mf.pinnaCurClose[p] * softLand * dt);
+              } else if (mf.pinnaSleeps[p] > 0) {
+                mf.pinnaSleeps[p] -= dt;
+                if (mf.pinnaSleeps[p] <= 0) {
+                  mf.pinnaTargets[p] = 0.0;
+                }
+              } else if (cur > tgt + 0.0005) {
+                // Gently shift origin toward the pinna base while waking so leaflets unfurl naturally from base to tip!
+                mf.pinnaOrigins[p] += (0.12 - mf.pinnaOrigins[p]) * Math.min(1.0, dt * 1.8);
+                const wakeEase = 0.42 + 0.78 * Math.sin(Math.min(1.0, cur) * Math.PI * 0.85);
+                mf.pinnaFolds[p] = Math.max(tgt, cur - mf.pinnaCurOpen[p] * wakeEase * dt);
+              }
+            }
+            avgFold += mf.pinnaFolds[p] / nPin;
+          }
+
+          // Temperament-scaled gentle pulvinus nod
+          const targetDroop = avgFold * (mf.nodScale || 0.095);
+          const nodSpring = mf.temperament === "sprinter" ? 28.0 : (mf.temperament === "sleepy" ? 13.0 : 20.0);
+          mf.droopVel += ((targetDroop - mf.droop) * nodSpring - mf.droopVel * 5.2) * dt;
+          mf.droop = Math.max(-0.05, Math.min(0.22, mf.droop + mf.droopVel * dt));
+
+          const breezeScale = mimosaZoomState.active ? 0.35 : 1.0;
+          const breezeYaw = (windVecX * 0.06 * (1.0 - avgFold * 0.45) + Math.sin(nowSec * 1.35 + mf.phase) * 0.015) * breezeScale;
+          mf.swayVel += ((breezeYaw - mf.swayOff) * 22.0 - mf.swayVel * 5.0) * dt;
+          mf.swayOff += mf.swayVel * dt;
+
+          mf.basePivot.rotation.y = mf.baseYaw + mf.swayOff;
+          mf.petioleGroup.rotation.x = mf.baseTilt + mf.droop;
+          mf.uniforms.uPinnaFold.value.set(mf.pinnaFolds[0], mf.pinnaFolds[1], mf.pinnaFolds[2], mf.pinnaFolds[3]);
+          mf.uniforms.uPinnaOrigin.value.set(mf.pinnaOrigins[0], mf.pinnaOrigins[1], mf.pinnaOrigins[2], mf.pinnaOrigins[3]);
+          mf.uniforms.uTime.value = nowSec;
+          mf.uniforms.uLeafWet.value = leafWetness;
+        }
+
+        for (let i = 0; i < dirtTinySprouts.length; i++) {
+          const sp = dirtTinySprouts[i];
+          const targetX = windVecZ * 0.09 + Math.sin(nowSec * 1.8 + sp.phase) * 0.028;
+          const targetZ = -windVecX * 0.11 + Math.cos(nowSec * 1.6 + sp.phase) * 0.028;
+          sp.velX += ((targetX - sp.angX) * 38.0 - sp.velX * 3.6) * dt;
+          sp.velZ += ((targetZ - sp.angZ) * 38.0 - sp.velZ * 3.6) * dt;
+          sp.angX = Math.max(-1.05, Math.min(1.05, sp.angX + sp.velX * dt));
+          sp.angZ = Math.max(-1.05, Math.min(1.05, sp.angZ + sp.velZ * dt));
+          sp.hopVel = (sp.hopVel || 0) + ((-sp.hopY) * 64.0 - (sp.hopVel || 0) * 5.2) * dt;
+          sp.hopY = Math.max(-0.004, Math.min(0.022, (sp.hopY || 0) + sp.hopVel * dt));
+          sp.pivot.position.y = sp.baseY + sp.hopY;
+          sp.pivot.rotation.x = sp.angX;
+          sp.pivot.rotation.z = sp.angZ;
+        }
+
         // 4. STATIONARY TARO SHOOTS & LEAVES: ZERO shoving or flipping out of the way! You fly straight INTO the taro!
         if (muoOrgan) {
           const wx = windVecX * 0.09 * (1 + 0.35 * Math.sin(nowSec * 2.1)) * (1.0 - organOpenP);
@@ -8686,7 +9757,6 @@
             org.uniforms.uTouchAge.value = 0.0;
             org.uniforms.uTouchAmp.value = 0.026 * W.rainIntensity;
             dislodgeDewOnOrgan(org, 1);
-            if (Math.random() < 0.30) Sound.leafThrum(org.baseHz * 1.15, 0.035 + W.rainIntensity * 0.045);
           }
 
           const calm = isEnteredLeaf ? (1.0 - organOpenP * 0.94) : (1.0 - organOpenP * 0.55);
@@ -8695,9 +9765,25 @@
           const windScale = 0.12 * org.leafSize * calm;
           const oscWind = 0.72 + 0.28 * Math.sin(nowSec * (1.8 + i * 0.22) + org.phase);
 
-          const targetDispX = breathSwayX + windVecX * windScale * oscWind;
-          const targetDispY = (-Math.abs(windForce) * 0.040 * org.leafSize - W.rainIntensity * 0.068 * org.leafSize) * calm;
-          const targetDispZ = breathSwayZ + windVecZ * windScale * oscWind;
+          const mClearK = mimosaZoomState.blend;
+          let canopyPartX = 0.0, canopyPartY = 0.0, canopyPartZ = 0.0;
+          if (mClearK > 0.005) {
+            if (org.id === "elder_left_lau") {
+              canopyPartX = -0.25 * mClearK;
+              canopyPartY =  0.40 * mClearK;
+              canopyPartZ =  0.08 * mClearK;
+            } else if (org.id === "center_luau") {
+              canopyPartY =  0.20 * mClearK;
+              canopyPartZ =  0.16 * mClearK;
+            } else if (org.id === "baby_oha_leaf") {
+              canopyPartX =  0.14 * mClearK;
+              canopyPartY =  0.14 * mClearK;
+              canopyPartZ =  0.12 * mClearK;
+            }
+          }
+          const targetDispX = breathSwayX + windVecX * windScale * oscWind + canopyPartX;
+          const targetDispY = (-Math.abs(windForce) * 0.040 * org.leafSize - W.rainIntensity * 0.068 * org.leafSize) * calm + canopyPartY;
+          const targetDispZ = breathSwayZ + windVecZ * windScale * oscWind + canopyPartZ;
 
           org.vel.x += ((targetDispX - org.disp.x) * org.stiffness - org.vel.x * org.damping) * dt;
           org.vel.y += ((targetDispY - org.disp.y) * org.stiffness - org.vel.y * org.damping) * dt;
@@ -8916,7 +10002,7 @@
             microCamera.fov = 58.0;
             microCamera.updateProjectionMatrix();
             microCamera.rotation.set(0, 0, 0);
-            microCamera.position.set(0, 0, (1.0 - kMicro) * 4.2);
+            microCamera.position.set(0, 0, (1.0 - kMicro) * 1.35);
 
             if (p < 0.88) {
               apertureStencilMesh.visible = false;
@@ -8974,17 +10060,56 @@
           camState.skyParallaxX *= Math.pow(0.45, dt);
           camState.skyParallaxY *= Math.pow(0.45, dt);
 
-          tmpVec1.copy(camState.baseTarget);
-          tmpVec2.copy(camState.basePos);
+          const targetMimosaBlend = mimosaZoomState.active ? 1.0 : 0.0;
+          mimosaZoomState.blend += (targetMimosaBlend - mimosaZoomState.blend) * Math.min(1, dt * (mimosaZoomState.active ? 4.8 : 4.2));
+          if (Math.abs(mimosaZoomState.blend - targetMimosaBlend) < 0.0008) {
+            mimosaZoomState.blend = targetMimosaBlend;
+          }
 
-          const dirFromTarget = tmpVec2.clone().sub(tmpVec1).divideScalar(camState.pinchZoom);
-          tmpVec2.copy(tmpVec1).add(dirFromTarget);
+          // Base Kalo view pose
+          const baseTgt = tmpCtrl1.copy(camState.baseTarget);
+          const baseEye = tmpCtrl2.copy(camState.basePos).sub(baseTgt).divideScalar(camState.pinchZoom).add(baseTgt);
+          baseEye.x += Math.sin(nowSec * 0.42) * 0.022 + camState.skyParallaxX;
+          baseEye.y += Math.cos(nowSec * 0.35) * 0.016 + camState.skyParallaxY;
 
-          tmpVec2.x += Math.sin(nowSec * 0.42) * 0.022 + camState.skyParallaxX;
-          tmpVec2.y += Math.cos(nowSec * 0.35) * 0.016 + camState.skyParallaxY;
+          if (mimosaZoomState.blend > 0.0005) {
+            mimosaZoomState.zoom += (mimosaZoomState.targetZoom - mimosaZoomState.zoom) * Math.min(1, dt * 8.0);
+            const closeTgt = tmpVec1.copy(mimosaZoomState.camTarget);
+            const closeEye = tmpVec2.copy(mimosaZoomState.camPos).sub(closeTgt).divideScalar(mimosaZoomState.zoom).add(closeTgt);
+            closeEye.x += Math.sin(nowSec * 0.45) * 0.003;
+            closeEye.y += Math.cos(nowSec * 0.38) * 0.002;
 
-          camState.curPos.lerp(tmpVec2, Math.min(1, dt * 3.8));
-          camState.curTarget.lerp(tmpVec1, Math.min(1, dt * 4.2));
+            const b = smootherstep01(mimosaZoomState.blend);
+            // World-Z-keyed under-canopy duck: dips to y~0.67m precisely when crossing z=1.9..0.9 under the Kalo leaf tips, then rises cleanly to closeEye.y!
+            const desiredEyeX = baseEye.x + (closeEye.x - baseEye.x) * b;
+            const desiredEyeZ = baseEye.z + (closeEye.z - baseEye.z) * b;
+            const duckIn = smootherstep01((desiredEyeZ - closeEye.z) / 0.65);
+            const duckOut = 1.0 - smootherstep01((desiredEyeZ - 1.55) / 1.65);
+            const underLeafDuck = duckIn * duckOut * 0.52;
+            const desiredEyeY = baseEye.y + (closeEye.y - baseEye.y) * b - underLeafDuck;
+
+            const desiredTgtX = baseTgt.x + (closeTgt.x - baseTgt.x) * b;
+            const desiredTgtY = baseTgt.y + (closeTgt.y - baseTgt.y) * b;
+            const desiredTgtZ = baseTgt.z + (closeTgt.z - baseTgt.z) * b;
+
+            camState.curPos.set(desiredEyeX, desiredEyeY, desiredEyeZ);
+            camState.curTarget.set(desiredTgtX, desiredTgtY, desiredTgtZ);
+
+            const nextFov = camState.baseFov + (mimosaZoomState.macroFov - camState.baseFov) * b;
+            if (Math.abs(camera.fov - nextFov) > 0.02) {
+              camState.curFov = nextFov;
+              camera.fov = nextFov;
+              camera.updateProjectionMatrix();
+            }
+          } else {
+            if (Math.abs(camera.fov - camState.baseFov) > 0.02) {
+              camState.curFov = camState.baseFov;
+              camera.fov = camState.baseFov;
+              camera.updateProjectionMatrix();
+            }
+            camState.curPos.lerp(baseEye, Math.min(1, dt * 4.2));
+            camState.curTarget.lerp(baseTgt, Math.min(1, dt * 4.6));
+          }
           camera.position.copy(camState.curPos);
           camera.lookAt(camState.curTarget);
 
