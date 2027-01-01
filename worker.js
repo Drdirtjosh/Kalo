@@ -354,10 +354,21 @@ export default {
           html = html.replace(/<link id="kaloFaviconLink"[^>]*>/, '<link id="kaloFaviconLink" rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />');
           html = html.replace(/<link id="kaloAppleIconLink"[^>]*>/, '<link id="kaloAppleIconLink" rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />');
         }
+        const socialTitle = isFamily ? "\u02BBOhana" : "Kalo";
+        const socialIcon = url.origin + (isFamily ? "/ohana-icon-512.png" : "/icon-512.png");
+        html = html.replace(/<meta property="og:title"[^>]*>\s*/g, "");
+        html = html.replace(/<meta name="twitter:title"[^>]*>\s*/g, "");
         const modeScript = isFamily ? "window.__KALO_FAMILY_MODE__ = true; " : "";
         const injected = html.replace(
           "<title>index</title>",
-          '<link rel="manifest" href="/manifest.json" />\n  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />\n  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />\n  <title>index</title>\n  <script>' + modeScript + 'window.__KALO_EDGE_BOOT__ = ' + bootPayload + ';</script>'
+          '<link rel="manifest" href="/manifest.json" />\n' +
+          '  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />\n' +
+          '  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />\n' +
+          '  <meta property="og:title" content="' + socialTitle + '" />\n' +
+          '  <meta property="og:image" content="' + socialIcon + '" />\n' +
+          '  <meta name="twitter:title" content="' + socialTitle + '" />\n' +
+          '  <title>' + socialTitle + '</title>\n' +
+          '  <script>' + modeScript + 'window.__KALO_EDGE_BOOT__ = ' + bootPayload + ';</script>'
         );
         const headers = new Headers(assetResp.headers);
         headers.set("Cache-Control", "no-cache");
